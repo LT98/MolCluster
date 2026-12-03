@@ -452,6 +452,20 @@ class XTBBackend(_Base):
         return _lbfgs(self, atoms, symbols, charge, multiplicity, solvent, fmax, steps, on_step)
 
 
+#: One MACE calculator per (loader, model, device, dtype, head) per process (#104).  A
+#: backend object is built per call (`backend_for`), and a calculator per backend left a
+#: dead ~400 MiB model on the GPU per relaxation, freed only when Python's cyclic collector
+#: happened to run; reusing one also saves the model load (~1 s per relaxation).
+_CALCULATORS: dict[tuple, Any] = {}
+
+
+def _shared_calculator(key: tuple, build: Callable[[], Any]) -> Any:
+    calc = _CALCULATORS.get(key)
+    if calc is None:
+        calc = _CALCULATORS[key] = build()
+    return calc
+
+
 class MACEBackend(_Base):
     """MACE-MP-0, a universal MLIP — fast, and blind to charge and spin.
 
@@ -547,8 +561,10 @@ class MACEBackend(_Base):
             if factory is None:                     # pragma: no cover - guarded by available()
                 raise EnergyBackendUnavailable(
                     f"{self.name} backend: {self.install_hint()}")
-            self._calc_cache = factory(model=self.model, device=self.device,
-                                       default_dtype=self.default_dtype)
+            self._calc_cache = _shared_calculator(
+                (self.loader, self.model, self.device, self.default_dtype, None),
+                lambda: factory(model=self.model, device=self.device,
+                                default_dtype=self.default_dtype))
         return self._calc_cache
 
     #: The `atoms.info` side of `MACECalculator.info_keys`, which maps internal name ->
@@ -587,7 +603,11 @@ class MACEBackend(_Base):
             check_spin(list(symbols), charge, multiplicity)
         self._require()
         atoms = self._atoms(symbols, positions, charge=charge, multiplicity=multiplicity)
-        atoms.calc = self._calculator()
+        calc = self._calculator()
+        # The calculator is shared (#104), and ASE's state check ignores `atoms.info`, where
+        # charge and spin live: a cached result must never answer for a new structure.
+        calc.reset()
+        atoms.calc = calc
         return atoms
 
     def single_point(self, symbols, positions, *, charge, multiplicity,
@@ -698,8 +718,10 @@ class MACEMHBackend(MACEBackend):
         if self._calc_cache is None:
             from mace.calculators import mace_mp
 
-            self._calc_cache = mace_mp(model=self.model, device=self.device,
-                                       default_dtype=self.default_dtype, head=self.head)
+            self._calc_cache = _shared_calculator(
+                ("mace_mp", self.model, self.device, self.default_dtype, self.head),
+                lambda: mace_mp(model=self.model, device=self.device,
+                                default_dtype=self.default_dtype, head=self.head))
         return self._calc_cache
 
 

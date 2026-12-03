@@ -39,6 +39,7 @@ but what it reports is misleading · `cosmetic` it looks wrong and misleads nobo
 - [x] **#70** · correctness · `energy/dft.py` — `DFTBackend` ignores `MOFSBU_DEVICE`: GPU4PySCF spreads over every visible GPU ([issue](https://github.com/LT98/MolCluster/issues/70))
 - [x] **#87** · correctness · `identity/isomers.py` — The L2 tag cannot tell cis from trans for a chelate whose two donors share an element (anthrarufin O,O′) ([issue](https://github.com/LT98/MolCluster/issues/87))
 - [x] **#89** · honesty · `runner.py` — A run's finalise stage (protomer links, water corrections) is invisible to the run inspector and runs serially ([issue](https://github.com/LT98/MolCluster/issues/89))
+- [x] **#104** · correctness · `energy/backends.py`, `runner.py` — Relax workers built a MACE calculator per task; dead ones held GPU memory until garbage collection, and out-of-memory tasks were recorded as failed ([issue](https://github.com/LT98/MolCluster/issues/104))
 - [x] **#98** · correctness · `scripts/solvate.py` — With `--workers`, each worker re-queried the todo list, so geometries fell between slices ([issue](https://github.com/LT98/MolCluster/issues/98))
 - [x] **#93** · correctness · `registry/store.py` — Concurrent writers of one blob shared a temp file name, and the loser's task failed ([issue](https://github.com/LT98/MolCluster/issues/93))
 - [ ] **#94** · cosmetic · third-party (e3nn/MACE) — `torch.jit` deprecation warnings on every model load; a TorchScript removal would break MACE ([issue](https://github.com/LT98/MolCluster/issues/94))

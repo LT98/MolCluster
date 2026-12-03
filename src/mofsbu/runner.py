@@ -49,7 +49,7 @@ from mofsbu.registry import (
 )
 from mofsbu.registry.jobs import (
     add_task, cancel_requested, claim_task, complete_task, create_run, fail_task,
-    finish_run,
+    finish_run, get_diagnostics,
     has_pending, outcome_summary, set_diagnostics, sweep_interrupted, task_counts,
     touch_run, release_task, waiting_on_live_work,
 )
@@ -1924,10 +1924,32 @@ RELAX_KINDS = ("relax",)
 FINALISE_KINDS = ("solvate",)
 
 
+#: How many claims an out-of-memory task gets before it is recorded as failed (#104): a
+#: task that cannot fit even in a fresh worker is a fact about the task, not the worker.
+OOM_MAX_ATTEMPTS = 3
+
+
+def _is_out_of_memory(exc: BaseException) -> bool:
+    """A CUDA out-of-memory, raised directly or wrapped by the TorchScript interpreter."""
+    return type(exc).__name__ == "OutOfMemoryError" or "CUDA out of memory" in str(exc)
+
+
+def _free_device_memory() -> None:
+    """Collect dead objects holding device memory, if this process uses CUDA at all."""
+    import gc
+    import sys
+
+    torch = sys.modules.get("torch")
+    if torch is None or not torch.cuda.is_initialized():
+        return
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
 def work(reg: Registry, spec: BuildSpec, run_id: int, *, limit: int | None = None,
          kinds: Sequence[str] | None = None,
          exclude_kinds: Sequence[str] | None = None,
-         wait_while: Any = None, poll: float = 0.25) -> int:
+         wait_while: Any = None, poll: float = 0.25, exit_on_oom: bool = False) -> int:
     """Claim and execute tasks until none remain.  In-process.
 
     `kinds` / `exclude_kinds` restrict this worker to part of the queue (see
@@ -2006,6 +2028,15 @@ def work(reg: Registry, spec: BuildSpec, run_id: int, *, limit: int | None = Non
             release_task(reg, task.id)
             continue
         except Exception as exc:                                   # noqa: BLE001
+            if _is_out_of_memory(exc) and task.attempts < OOM_MAX_ATTEMPTS:
+                # The device was full, which says nothing about the task (#104): back to
+                # the queue.  A spawned worker exits, so its supervisor starts a clean one.
+                reg.conn.rollback()
+                release_task(reg, task.id)
+                _free_device_memory()
+                if exit_on_oom:
+                    break
+                continue
             # An unexpected exception is a bug, and the type is the most useful thing to
             # group by — twenty tasks dying of one IndexError is one problem, not twenty.
             fail_task(reg, task.id, f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}",
@@ -2064,7 +2095,7 @@ def _worker_process(db_path: str, store_path: str, spec_json: str, run_id: int,
     `env` (`worker_env`) is applied first, before anything imports torch or cupy.
     """
     os.environ.update(env or {})
-    from mofsbu.config import name_process
+    from mofsbu.config import name_process, relax_max_tasks
     from mofsbu.registry import BlobStore
 
     role = {RELAX_KINDS: "relax", FINALISE_KINDS: "finalise"}.get(tuple(kinds or ()), "build")
@@ -2073,7 +2104,9 @@ def _worker_process(db_path: str, store_path: str, spec_json: str, run_id: int,
         work(reg, BuildSpec.from_json(spec_json), run_id, kinds=kinds,
              exclude_kinds=exclude_kinds,
              wait_while=(None if more_coming is None else
-                         lambda: not more_coming.is_set()))
+                         lambda: not more_coming.is_set()),
+             limit=relax_max_tasks() if role == "relax" else None,
+             exit_on_oom=role == "relax")         # only relax workers are restarted
 
 
 @dataclass(frozen=True)
@@ -2172,15 +2205,22 @@ def execute_run(reg: Registry, spec: BuildSpec, run_id: int, *,
     for proc in [*builders, *relaxers]:
         proc.start()
     try:
-        for proc in builders:
-            proc.join()
+        relaxers, restarts = _supervise_relaxers(reg, run_id, builders, relaxers,
+                                                 builds_done, ctx, args)
     finally:
         if builds_done is not None:
-            # Set even if the join raised: a relax worker waiting on this event is the
+            # Set even if supervision raised: a relax worker waiting on this event is the
             # one thing that would not stop on its own.
             builds_done.set()
-    for proc in relaxers:
-        proc.join()
+    if restarts:
+        print(f"mofsbu run {run_id}: {restarts} relax worker restart(s) (task limit or out "
+              f"of memory)", flush=True)
+        set_diagnostics(reg, run_id, get_diagnostics(reg, run_id) + [{
+            "stage": "relax_workers", "count": restarts,
+            "reason": "relax workers restarted after reaching MOFSBU_RELAX_MAX_TASKS or "
+                      "running out of device memory",
+            "hint": "their tasks went back to the queue; none was recorded as failed"}])
+        reg.conn.commit()
 
     # A worker that DIED is not a task that failed: it recorded nothing, so its share of
     # the queue is still pending.  `finish_run` refuses to call that done; this says which
@@ -2195,6 +2235,52 @@ def execute_run(reg: Registry, spec: BuildSpec, run_id: int, *,
     finalise_run(reg, spec, run_id,
                  drain=lambda: _drain_finalise(ctx, args, pool.total, run_id))
     return pool
+
+
+#: A run restarts its relax workers at most this many times in all (#104), so a card that
+#: cannot hold even a fresh worker's first task ends the run instead of looping.
+MAX_RELAX_RESTARTS = 200
+
+
+def _supervise_relaxers(reg: Registry, run_id: int, builders: list, relaxers: list,
+                        builds_done: Any, ctx: Any, args: tuple) -> tuple[list, int]:
+    """Join the pool, restarting a relax worker that exits cleanly while its work remains.
+
+    A relax worker leaves on purpose after `MOFSBU_RELAX_MAX_TASKS` tasks or on an
+    out-of-memory (its task already back in the queue); a fresh process on the same card
+    takes over.  A worker that crashed (non-zero exit) is not restarted: that is reported
+    by the caller, as before.  Returns every relax process that ran, and the restart count.
+    """
+    slots = {i: p for i, p in enumerate(relaxers)}
+    every = list(relaxers)
+    restarts = 0
+    while True:
+        building = any(p.is_alive() for p in builders)
+        if not building and builds_done is not None and not builds_done.is_set():
+            builds_done.set()
+        for i, proc in list(slots.items()):
+            if proc.is_alive():
+                continue
+            proc.join()
+            del slots[i]
+            if proc.exitcode != 0 or restarts >= MAX_RELAX_RESTARTS:
+                continue
+            reg.conn.commit()                     # read the queue as it is now
+            if building or has_pending(reg, run_id, kinds=RELAX_KINDS):
+                fresh = ctx.Process(target=_worker_process, args=args,
+                                    kwargs={"kinds": RELAX_KINDS, "more_coming": builds_done,
+                                            "env": worker_env("relax", i, split=True)},
+                                    name=f"mofsbu-relax-{run_id}-{i}-r{restarts + 1}")
+                fresh.start()
+                slots[i] = fresh
+                every.append(fresh)
+                restarts += 1
+        if not building and not slots:
+            break
+        time.sleep(1.0)
+    for proc in builders:
+        proc.join()
+    return every, restarts
 
 
 def _drain_finalise(ctx: Any, args: tuple, n: int, run_id: int) -> None:
