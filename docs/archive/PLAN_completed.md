@@ -310,6 +310,14 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
+- *(rev 75)* **Two writers of one blob both succeed (#93, PR #100).** `BlobStore.put` wrote
+  `<digest>.tmp` and renamed it; every writer of identical bytes used that one name, so when
+  two workers stored the same blob at once the second rename found the file gone
+  (`FileNotFoundError`) and its task was recorded as failed although the blob was stored. It
+  cost 3 of 3,242 place tasks in the Cu–anthrarufin CN 4 run and 3 in CN 6 (125 build workers),
+  and 2 pathway steps built on the CN 4 rungs. The temporary name now carries the writer's pid
+  and a random suffix; both renames land on the same content, and a temporary file left by a
+  failed step is removed.
 - *(rev 74)* **`solvate.py --workers` hands each worker its slice (#98, PR #99).** Each worker
   queried the uncorrected geometries itself when it started and took `[index::N]`; a worker
   that started after another had committed saw a shorter list, and what fell between the
