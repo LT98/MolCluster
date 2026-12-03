@@ -45,6 +45,7 @@ but what it reports is misleading · `cosmetic` it looks wrong and misleads nobo
 - [ ] **#94** · cosmetic · third-party (e3nn/MACE) — `torch.jit` deprecation warnings on every model load; a TorchScript removal would break MACE ([issue](https://github.com/LT98/MolCluster/issues/94))
 - [ ] **#95** · cosmetic · third-party (ASE) — NumPy 2.5 `.shape` deprecation on every `ase.Atoms`; a NumPy removal would break the backends ([issue](https://github.com/LT98/MolCluster/issues/95))
 - [ ] **#96** · cosmetic · third-party (MACE) — `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD` set on import: a warning per `torch.load`, `weights_only=False` process-wide ([issue](https://github.com/LT98/MolCluster/issues/96))
+- [x] **#102** · cost · `runner.py`, `scripts/solvate.py` — A worker's thread limits were set after its thread pools were sized, so each ran one thread per core ([issue](https://github.com/LT98/MolCluster/issues/102))
 - [ ] **#53** · undecided · `ui/` — Searching the registry for a displayed label (`tHQ`, chloride) returns no entries ([issue](https://github.com/LT98/MolCluster/issues/53))
 
 ## Resolved

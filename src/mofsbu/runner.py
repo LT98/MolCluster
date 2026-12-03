@@ -21,8 +21,10 @@ import json
 import math
 import os
 import sqlite3
+import threading
 import time
 import traceback
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Sequence
@@ -2069,14 +2071,49 @@ def worker_env(role: str, index: int, *, split: bool) -> dict[str, str]:
     return pin_env(devices[index % len(devices)], label=devices[0])
 
 
-def finalise_env(n_workers: int) -> dict[str, str]:
-    """A finalise worker's environment: xTB on the CPU, the cores shared out (#89).
+#: Held while the parent's environment carries a child's settings for a spawn.
+_SPAWN_ENV_LOCK = threading.Lock()
 
-    No card, and `OMP_NUM_THREADS` set so n processes do not each start one OpenMP thread
-    per core.
+
+@contextmanager
+def spawn_env(env: dict[str, str]):
+    """This process's environment with `env` applied, for the children started inside it.
+
+    A spawned child inherits the parent's environment when it starts, before it imports
+    anything. Setting `OMP_NUM_THREADS` inside the child is too late, because importing
+    the energy stack (re-importing the parent's main module included) has already sized
+    OpenMP's thread pool (#102). The values are restored on exit. They do not reach the
+    parent's own libraries, which read them once, when they load.
+    """
+    with _SPAWN_ENV_LOCK:
+        saved = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        try:
+            yield
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+
+def _start(proc: Any, env: dict[str, str]) -> None:
+    with spawn_env(env):
+        proc.start()
+
+
+def finalise_env(n_workers: int) -> dict[str, str]:
+    """A finalise worker's environment: xTB on the CPU, the cores shared out (#89, #102).
+
+    No card; `OMP_NUM_THREADS` so n processes do not each start one OpenMP thread per core;
+    and the BLAS pools at one thread. NumPy's OpenBLAS otherwise starts its own pool, sized
+    from `OMP_NUM_THREADS` or one thread per core, beside tblite's OpenMP pool (measured: 63
+    threads per worker at a share of 32, 159 with nothing set).
     """
     threads = max(1, (os.cpu_count() or 1) // max(1, n_workers))
-    return {"CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": str(threads)}
+    return {"CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": str(threads),
+            "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
 
 
 def _gpu_pool() -> bool:
@@ -2202,8 +2239,10 @@ def execute_run(reg: Registry, spec: BuildSpec, run_id: int, *,
                                     "env": worker_env("relax", i, split=True)},
                             name=f"mofsbu-relax-{run_id}-{i}")
                 for i in range(pool.relax)]
-    for proc in [*builders, *relaxers]:
-        proc.start()
+    for i, proc in enumerate(builders):
+        _start(proc, worker_env("build", i, split=pool.split))
+    for i, proc in enumerate(relaxers):
+        _start(proc, worker_env("relax", i, split=True))
     try:
         relaxers, restarts = _supervise_relaxers(reg, run_id, builders, relaxers,
                                                  builds_done, ctx, args)
@@ -2267,11 +2306,12 @@ def _supervise_relaxers(reg: Registry, run_id: int, builders: list, relaxers: li
                 continue
             reg.conn.commit()                     # read the queue as it is now
             if building or has_pending(reg, run_id, kinds=RELAX_KINDS):
+                env = worker_env("relax", i, split=True)
                 fresh = ctx.Process(target=_worker_process, args=args,
                                     kwargs={"kinds": RELAX_KINDS, "more_coming": builds_done,
-                                            "env": worker_env("relax", i, split=True)},
+                                            "env": env},
                                     name=f"mofsbu-relax-{run_id}-{i}-r{restarts + 1}")
-                fresh.start()
+                _start(fresh, env)
                 slots[i] = fresh
                 every.append(fresh)
                 restarts += 1
@@ -2290,7 +2330,7 @@ def _drain_finalise(ctx: Any, args: tuple, n: int, run_id: int) -> None:
                          name=f"mofsbu-finalise-{run_id}-{i}")
              for i in range(n)]
     for proc in procs:
-        proc.start()
+        _start(proc, finalise_env(n))
     for proc in procs:
         proc.join()
     dead = [f"{p.name} (exit {p.exitcode})" for p in procs if p.exitcode not in (0, None)]
