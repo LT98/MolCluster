@@ -38,7 +38,7 @@ def _shard(db: str, store: str, medium: str, mine: list[int],
     """
     import os
 
-    os.environ.update(env)                    # before tblite starts its OpenMP threads
+    os.environ.update(env)                    # also set at spawn; this only documents it
     from mofsbu._types import MofsbuError
     from mofsbu.energy.solvation import correct
 
@@ -59,12 +59,16 @@ def correct_in_parallel(db: Path, store: Path, medium: str, workers: int) -> dic
     import multiprocessing as mp
 
     from mofsbu.energy.solvation import uncorrected
-    from mofsbu.runner import finalise_env
+    from mofsbu.runner import finalise_env, spawn_env
 
     with Registry(db, BlobStore(store)) as reg:
         todo = uncorrected(reg, medium)
     env = finalise_env(workers)
-    with mp.get_context("spawn").Pool(workers) as pool:
+    # Applied while the pool starts its processes (it does so on construction), so each
+    # child starts with it (#102).
+    with spawn_env(env):
+        pool = mp.get_context("spawn").Pool(workers)
+    with pool:
         parts = pool.starmap(_shard, [(str(db), str(store), medium, todo[i::workers], env)
                                       for i in range(workers)])
     refused: dict[str, int] = {}
