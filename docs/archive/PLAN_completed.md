@@ -329,6 +329,21 @@ built, and what the building turned up that the diagnosis had not.
   claims; a spawned relax worker then exits and `_supervise_relaxers` starts a fresh one on the
   same card (also after `MOFSBU_RELAX_MAX_TASKS`, unset by default), at most
   `MAX_RELAX_RESTARTS` per run, reported in the run's diagnostics.
+- *(rev 75)* **Two writers of one blob both succeed (#93, PR #100).** `BlobStore.put` wrote
+  `<digest>.tmp` and renamed it; every writer of identical bytes used that one name, so when
+  two workers stored the same blob at once the second rename found the file gone
+  (`FileNotFoundError`) and its task was recorded as failed although the blob was stored. It
+  cost 3 of 3,242 place tasks in the Cu–anthrarufin CN 4 run and 3 in CN 6 (125 build workers),
+  and 2 pathway steps built on the CN 4 rungs. The temporary name now carries the writer's pid
+  and a random suffix; both renames land on the same content, and a temporary file left by a
+  failed step is removed.
+- *(rev 74)* **`solvate.py --workers` hands each worker its slice (#98, PR #99).** Each worker
+  queried the uncorrected geometries itself when it started and took `[index::N]`; a worker
+  that started after another had committed saw a shorter list, and what fell between the
+  slices was never attempted, while the script reported "k of k corrected". It showed as
+  `2 of 2` (3 expected) in `test_the_script_splits_the_geometries_over_workers` on a machine
+  loaded by the CN 6 campaign, which staggers worker start-up; reproduced by running one worker
+  to completion before the other. The parent now takes the list once and passes explicit ids.
 - *(rev 73)* **A run corrects into the media its spec names; `alpb:dmf` is one (PR #97).** The
   finalise stage corrected every run into `alpb:water` (`FINALISE_MEDIUM`), while the
   Cu–anthrarufin solvothermal syntheses run in DMF/H₂O. `energy.solvation.MEDIA` gains
