@@ -310,7 +310,7 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
-- *(rev 77)* **A worker's thread limits are set before it starts (#102).** `scripts/solvate.py
+- *(rev 77)* **A worker's thread limits are set before it starts (#102, PR #106).** `scripts/solvate.py
   --workers` and the finalise drain set `OMP_NUM_THREADS` inside each spawned child, but a
   spawned child imports the parent's main module and the energy stack before its target runs,
   and the thread pools are sized then. Measured with `--workers 4` on 128 cores: 159 threads per
