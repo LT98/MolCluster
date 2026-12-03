@@ -296,3 +296,97 @@ def test_a_spec_with_no_media_corrects_nothing_and_says_so(reg, null_ml, fake_so
                                               (rid,)).fetchone()[0])
     assert any("no solvation_media" in d["reason"] for d in diagnostics
                if d.get("stage") == "solvate")
+
+
+# ── out of device memory is a resource state, not a task failure (#104) ──────
+
+class OutOfMemoryError(RuntimeError):
+    """Stands in for torch.cuda.OutOfMemoryError, which the worker recognises by name."""
+
+
+def test_an_out_of_memory_relaxation_goes_back_to_the_queue(reg, monkeypatch):
+    calls = {"n": 0}
+
+    class FullOnce(NullBackend):
+        def relax(self, *a, **kw):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise OutOfMemoryError("CUDA out of memory. Tried to allocate 20.00 MiB")
+            return super().relax(*a, **kw)
+
+    monkeypatch.setattr(relax_mod, "backend_for",
+                        lambda fidelity, **kw: FullOnce(fidelity=fidelity))
+    result = run(reg, acetate_spec(run_mode="ml_go"))
+    statuses = dict(reg.conn.execute(
+        "SELECT status, COUNT(*) FROM tasks WHERE run_id=? GROUP BY status",
+        (result["run_id"],)).fetchall())
+    assert "failed" not in statuses, statuses
+    assert reg.conn.execute("SELECT MAX(attempts) FROM tasks WHERE run_id=? AND kind='relax'",
+                            (result["run_id"],)).fetchone()[0] == 2
+
+
+def test_a_task_that_never_fits_is_recorded_after_its_attempts(reg, monkeypatch):
+    from mofsbu.runner import OOM_MAX_ATTEMPTS
+
+    class AlwaysFull(NullBackend):
+        def relax(self, *a, **kw):
+            raise OutOfMemoryError("CUDA out of memory.")
+
+    monkeypatch.setattr(relax_mod, "backend_for",
+                        lambda fidelity, **kw: AlwaysFull(fidelity=fidelity))
+    rid = run(reg, acetate_spec(run_mode="ml_go"))["run_id"]
+    rows = reg.conn.execute("SELECT status, attempts, error_code FROM tasks WHERE run_id=? "
+                            "AND kind='relax'", (rid,)).fetchall()
+    assert rows and all((r[0], r[1], r[2]) == ("failed", OOM_MAX_ATTEMPTS, "OutOfMemoryError")
+                        for r in rows)
+
+
+def test_the_supervisor_restarts_a_relax_worker_that_left_while_work_remains(monkeypatch):
+    import mofsbu.runner as runner_mod
+
+    class Proc:
+        started = []
+
+        def __init__(self, *a, **kw):
+            self.exitcode = 0
+            self.name = kw.get("name", "proc")
+
+        def start(self):
+            Proc.started.append(self.name)
+
+        def is_alive(self):
+            return False
+
+        def join(self):
+            pass
+
+    class Ctx:
+        Process = Proc
+
+    pending = iter([True, True, False])
+    monkeypatch.setattr(runner_mod, "has_pending", lambda *a, **kw: next(pending))
+    monkeypatch.setattr(runner_mod.time, "sleep", lambda s: None)
+
+    class Reg:
+        class conn:
+            @staticmethod
+            def commit():
+                pass
+
+    every, restarts = runner_mod._supervise_relaxers(Reg(), 1, [], [Proc(name="relax-0")],
+                                                     None, Ctx(), ())
+    assert restarts == 2 and len(every) == 3 and len(Proc.started) == 2
+
+
+def test_the_relax_task_limit_is_declared(monkeypatch):
+    from mofsbu.config import relax_max_tasks
+
+    monkeypatch.delenv("MOFSBU_RELAX_MAX_TASKS", raising=False)
+    assert relax_max_tasks() is None
+    monkeypatch.setenv("MOFSBU_RELAX_MAX_TASKS", "2000")
+    assert relax_max_tasks() == 2000
+    monkeypatch.setenv("MOFSBU_RELAX_MAX_TASKS", "0")
+    assert relax_max_tasks() is None
+    monkeypatch.setenv("MOFSBU_RELAX_MAX_TASKS", "lots")
+    with pytest.raises(ValueError):
+        relax_max_tasks()

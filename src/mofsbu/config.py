@@ -89,6 +89,23 @@ def parallel_enabled() -> bool:
     return max_workers() > 1
 
 
+def relax_max_tasks() -> int | None:
+    """How many tasks a relax worker runs before it hands over to a fresh process (#104).
+
+    `MOFSBU_RELAX_MAX_TASKS`; unset or 0 = no limit.  Declared, never detected: a recycle
+    bounds whatever a long-lived worker accumulates, at the cost of one model load per
+    restart.  The supervisor restarts the worker on the same card.
+    """
+    raw = os.environ.get("MOFSBU_RELAX_MAX_TASKS", "").strip()
+    if not raw:
+        return None
+    try:
+        n = int(raw)
+    except ValueError:
+        raise ValueError(f"MOFSBU_RELAX_MAX_TASKS must be a whole number, got {raw!r}") from None
+    return n if n > 0 else None
+
+
 def relax_workers() -> int:
     """How many of the declared workers drain the RELAX queue, and only that queue.
 

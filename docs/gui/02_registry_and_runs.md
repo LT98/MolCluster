@@ -103,6 +103,7 @@ What makes this page the useful one:
   co-ligand, place, grow, route), *optimising* (relax) and *finalising* (solvate), each
   settled out of its own total. The phase still waiting on tasks is drawn darker, so a run
   that has built everything but is still relaxing or correcting does not read as finished.
+- **Relax worker restarts.** A relax task that runs out of device memory goes back to the queue (up to three claims) instead of failing, and its worker hands over to a fresh process on the same card, as it also does after `MOFSBU_RELAX_MAX_TASKS` tasks. The count appears under "after the run" as `relax_workers`.
 - **"after the run"** — what `runner.finalise_run` did once the build and relax queues
   drained: for a `pathways` run, how many one-proton deprotonation edges it wrote and why any
   were refused (written as soon as linking ends), then the continuum corrections, one set per

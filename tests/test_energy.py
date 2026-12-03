@@ -531,3 +531,28 @@ def test_dft_relaxes_water():
     assert all(x.shape == (3, 3) for _, _, x in seen)
     assert seen[0][2] == pytest.approx(np.asarray(WATER[1]), abs=1e-6)
     assert seen[-1][1] == pytest.approx(r.fmax)
+
+
+def test_backends_share_one_calculator_and_never_reuse_a_result():
+    """#104: one MACE calculator per process, and a fresh answer for every structure.
+
+    A new backend per call used to build a new ~400 MiB calculator per relaxation.  Sharing
+    one is only safe because the state is reset per structure: ASE's check ignores
+    `atoms.info`, so the same positions at another charge would otherwise get the cached
+    energy of the first.
+    """
+    pytest.importorskip("torch", reason="the ML stack is not installed on this machine")
+    pytest.importorskip("mace", reason="the ML stack is not installed on this machine")
+    first, second = MACEOmolBackend(), MACEOmolBackend()
+    if not first.available():
+        pytest.skip("MACE-OMOL-0 is not loadable on this machine")
+    assert first._calculator() is second._calculator()
+    acetate = (["C", "C", "O", "O", "H", "H", "H"],
+               [[0.0, 0.0, 0.0], [1.52, 0.0, 0.0], [2.15, 1.07, 0.0], [2.15, -1.07, 0.0],
+                [-0.38, 0.52, 0.89], [-0.38, 0.52, -0.89], [-0.38, -1.04, 0.0]])
+    water = (["O", "H", "H"], [[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.0]])
+    order = [(acetate, -1, 1), (water, 0, 1), (acetate, 0, 2), (acetate, -1, 1)]
+    got = [(first if k % 2 else second).single_point(*mol, charge=q, multiplicity=m).energy
+           for k, (mol, q, m) in enumerate(order)]
+    assert got[0] == pytest.approx(got[3])           # the same structure, the same answer
+    assert abs(got[0] - got[2]) > 0.1                # same positions, other charge: recomputed

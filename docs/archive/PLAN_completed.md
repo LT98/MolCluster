@@ -310,6 +310,25 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
+- *(rev 76)* **One MACE calculator per process; out-of-memory tasks go back to the queue (#104).**
+  The Cu–anthrarufin CN 6 run (production run 3) lost 319 relaxations to CUDA out-of-memory,
+  all from the relax worker on the card that also drives the desktop, after 5,931 good ones;
+  the error showed 17.68 GiB *allocated* (live tensors), 5.78 MiB cached. `backend_for` builds
+  a backend per call, so every relaxation built a new `MACECalculator` (~400 MiB, 44
+  TorchScript modules). Measured on cuda:1 over run 3's first 40 inputs: dead calculators sit
+  in reference cycles until Python's cyclic collector runs, which knows nothing of GPU memory.
+  Today's path climbed to 12 live calculators and 5.7 GiB allocated; a forced collection per
+  task left none (16 MiB); one reused backend stayed at 420 MiB; building calculators alone
+  reproduced the pile-up. A build-up, not a leak, and stochastic, which is why one card
+  failed and the other did not. Now `energy.backends` keeps one calculator per (loader, model,
+  device, dtype, head) per process, reset per structure (`calc.reset()`: ASE's state check
+  ignores `atoms.info`, where charge and spin live). Probe after the fix: flat at 420 MiB, one
+  calculator. Reuse also saves the model load: 1.07 s per relaxation on the same inputs (5.18 →
+  4.11 s). Safeguards regardless of cause: an out-of-memory task (direct, or wrapped by the
+  TorchScript interpreter) goes back to `pending` instead of `failed`, up to `OOM_MAX_ATTEMPTS`
+  claims; a spawned relax worker then exits and `_supervise_relaxers` starts a fresh one on the
+  same card (also after `MOFSBU_RELAX_MAX_TASKS`, unset by default), at most
+  `MAX_RELAX_RESTARTS` per run, reported in the run's diagnostics.
 - *(rev 73)* **A run corrects into the media its spec names; `alpb:dmf` is one (PR #97).** The
   finalise stage corrected every run into `alpb:water` (`FINALISE_MEDIUM`), while the
   Cu–anthrarufin solvothermal syntheses run in DMF/H₂O. `energy.solvation.MEDIA` gains
