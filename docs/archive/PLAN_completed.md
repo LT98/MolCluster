@@ -310,7 +310,7 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
-- *(rev 76)* **One MACE calculator per process; out-of-memory tasks go back to the queue (#104).**
+- *(rev 76)* **One MACE calculator per process; out-of-memory tasks go back to the queue (#104, PR #105).**
   The Cu–anthrarufin CN 6 run (production run 3) lost 319 relaxations to CUDA out-of-memory,
   all from the relax worker on the card that also drives the desktop, after 5,931 good ones;
   the error showed 17.68 GiB *allocated* (live tensors), 5.78 MiB cached. `backend_for` builds
