@@ -310,6 +310,18 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
+- *(rev 78)* **Corrections run while the cards relax.** A run's phases ran one after
+  another: run 6 (CN 4 top-up) built for ~8 min, relaxed for 7.2 h with exactly 2.0 workers
+  busy (one per card) and the CPU idle, then corrected for 27 min (62 workers busy) with both
+  cards idle. Now each relax task queues its geometry's `solvate` tasks in the same transaction
+  as its result (`runner.queue_solvate`, same criteria as `energy.solvation.uncorrected`, one per
+  spec medium, `SOLVATE_PRIORITY` behind every construct). In a run with relax workers on the
+  cards, the CPU workers stay while any relaxation is open (`until_relaxed`) and take the
+  corrections as they arrive, each started with its share of the cores (`finalise_env`,
+  applied at spawn, #102). The finalise stage still links protomers at the end and queues only
+  what is left (derived filings). Measured beside it: a second or third relax process per card
+  adds 4–6% (21.5 → 22.3 → 22.7 relaxations/min on cuda:1, GPU 88 → 97 → 99%), so one per card
+  stays the default and the CPU work is what overlaps.
 - *(rev 77)* **A worker's thread limits are set before it starts (#102, PR #106).** `scripts/solvate.py
   --workers` and the finalise drain set `OMP_NUM_THREADS` inside each spawned child, but a
   spawned child imports the parent's main module and the energy stack before its target runs,
