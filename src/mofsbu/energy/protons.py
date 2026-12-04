@@ -36,7 +36,8 @@ COUPLE = ((PROTON_DONOR, "O", 0), (PROTON_ACCEPTOR, "[OH3+]", 1))
 
 
 def ensure_species(reg: Any, name: str, smiles: str, charge: int, *,
-                   target: Fidelity, ml_model: str | None) -> int:
+                   target: Fidelity, ml_model: str | None,
+                   relax_dtype: str = "float64") -> int:
     """Register a small closed-shell species if absent, with an energy at `target`.
 
     Relaxed at the level of theory the run used, because `energy.reference` refuses to
@@ -59,23 +60,29 @@ def ensure_species(reg: Any, name: str, smiles: str, charge: int, *,
                  canonical_order=put.canonical_order)
     if target <= Fidelity.FF:
         return sid
+    # An energy from a relaxation run the same way: a double-precision water does not
+    # stand in for the run's single-precision ones (the reference scheme would refuse the mix).
     if reg.conn.execute(
-            "SELECT 1 FROM geometries WHERE structure_id=? AND fidelity=? "
-            "AND energy IS NOT NULL", (sid, int(target))).fetchone():
+            "SELECT 1 FROM geometries g JOIN methods m ON m.id = g.method_id "
+            "WHERE g.structure_id=? AND g.fidelity=? AND g.energy IS NOT NULL "
+            "AND json_extract(m.extras_json, '$.relax_dtype') IS ?",
+            (sid, int(target), None if relax_dtype == "float64" else relax_dtype)).fetchone():
         return sid
     lines = [ln for ln in xyz_text.splitlines()[2:] if ln.strip()]
     result = relax_geometry([[float(x) for x in ln.split()[1:4]] for ln in lines],
                             [ln.split()[0] for ln in lines], charge=charge, multiplicity=1,
-                            target=target, ml_model=ml_model)
+                            target=target, ml_model=ml_model, relax_dtype=relax_dtype)
     put_geometry(reg, sid, result.to_xyz(name), fidelity=result.fidelity,
                  method=result.method, energy=result.energy, converged=result.converged,
                  canonical_order=put.canonical_order)
     return sid
 
 
-def ensure_couple(reg: Any, *, target: Fidelity, ml_model: str | None) -> tuple[int, int]:
-    """`(water_id, hydronium_id)`, each with an energy at `target`."""
-    ids = [ensure_species(reg, name, smiles, charge, target=target, ml_model=ml_model)
+def ensure_couple(reg: Any, *, target: Fidelity, ml_model: str | None,
+                  relax_dtype: str = "float64") -> tuple[int, int]:
+    """`(water_id, hydronium_id)`, each with an energy at `target`, relaxed the run's way."""
+    ids = [ensure_species(reg, name, smiles, charge, target=target, ml_model=ml_model,
+                          relax_dtype=relax_dtype)
            for name, smiles, charge in COUPLE]
     return ids[0], ids[1]
 

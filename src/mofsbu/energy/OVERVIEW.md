@@ -98,14 +98,14 @@ DFT through GPU4PySCF — the `Fidelity.DFT` rung (WORKPLAN_energy E4, stage 5b/
 | `expected_unpaired(symbol, oxidation_state, spin_class) -> int` | Unpaired d electrons the graph claims for one metal centre. |  |
 | `check_oxidation_state(result, metal_index, expected, *, tol) -> float` | Return the metal's spin population, or raise `OxidationStateMismatch`. |  |
 
-### `protons` (182 lines)
+### `protons` (189 lines)
 
 Which structures are the same molecule with a proton removed, and what that costs.
 
 | Name | Does | Used by |
 |---|---|---|
-| `ensure_species(reg, name, smiles, charge, *, target, ml_model) -> int` | Register a small closed-shell species if absent, with an energy at `target`. |  |
-| `ensure_couple(reg, *, target, ml_model) -> tuple[int, int]` | `(water_id, hydronium_id)`, each with an energy at `target`. | `runner`, `scripts/link_protomers.py` |
+| `ensure_species(reg, name, smiles, charge, *, target, ml_model, relax_dtype) -> int` | Register a small closed-shell species if absent, with an energy at `target`. |  |
+| `ensure_couple(reg, *, target, ml_model, relax_dtype) -> tuple[int, int]` | `(water_id, hydronium_id)`, each with an energy at `target`, relaxed the run's way. | `runner`, `scripts/link_protomers.py` |
 | `labile_hydrogens(g) -> list[int]` | Every H bonded to one non-carbon, non-metal atom: the protons a graph can lose. |  |
 | `deprotonation_pairs(reg) -> list[tuple[int, int, int]]` | `(protonated_id, deprotonated_id, 1)` for every pair exactly one proton apart. | `scripts/link_protomers.py` |
 | `link_protomers(reg, *, water_id, hydronium_id, limit) -> list[dict[str, Any]]` | Write one balanced deprotonation edge per pair, skipping what already exists. | `runner`, `scripts/link_protomers.py` |
@@ -131,13 +131,14 @@ Reaction-balanced energies — the fix for the charged-ion reference problem (M7
 | `store_reaction_energy(reg, reaction_id, energy, *, force) -> None`* | Record dE on the reaction, with the method and fidelity that produced it. |  |
 | `put_balanced_reaction(reg, product_structure_id, *, reagents, leaving, chelators, solvents, kind, note, depth) -> int`* | Store a reaction and REFUSE it if it does not balance. |  |
 
-### `relax` (147 lines)
+### `relax` (172 lines)
 
 Geometry optimisation — the caller-facing half of the energy layer (M7).
 
 | Name | Does | Used by |
 |---|---|---|
-| `relax_geometry(coords, symbols, *, charge, multiplicity, target, solvent, max_steps, fmax, ml_model) -> RelaxResult`* | Optimise a geometry to the requested fidelity, returning coords + energy. | `runner` |
+| `with_relax_dtype(method, relax_dtype) -> Any` | The method row of a relaxation run at `relax_dtype`: double leaves it as it always was. | `runner` |
+| `relax_geometry(coords, symbols, *, charge, multiplicity, target, solvent, max_steps, fmax, ml_model, relax_dtype) -> RelaxResult`* | Optimise a geometry to the requested fidelity, returning coords + energy. | `runner` |
 | `single_point(coords, symbols, *, charge, multiplicity, target, solvent, ml_model)`* | One energy, no relaxation. The other half of what the reference scheme needs. |  |
 | `available_modes(ml_model) -> dict[str, bool]`* | Which run modes can actually execute, asked of the backends, not asserted. |  |
 | `mode_status(ml_model) -> dict[str, dict[str, Any]]`* | `available_modes` plus the reason, for a UI that has to explain a disabled option. | `runner`, `ui.builder` |

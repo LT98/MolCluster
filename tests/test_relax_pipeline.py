@@ -390,3 +390,51 @@ def test_the_relax_task_limit_is_declared(monkeypatch):
     monkeypatch.setenv("MOFSBU_RELAX_MAX_TASKS", "lots")
     with pytest.raises(ValueError):
         relax_max_tasks()
+
+
+# ── single-precision relaxation is opt-in and filed apart ────────────────────
+
+def _relaxed_dtypes(reg):
+    import json
+
+    return [json.loads(r[0]).get("relax_dtype") for r in reg.conn.execute(
+        "SELECT m.extras_json FROM geometries g JOIN methods m ON m.id = g.method_id "
+        "WHERE g.relaxed_from IS NOT NULL")]
+
+
+def test_single_precision_relaxations_are_filed_and_reused_apart(reg, null_ml):
+    first = run(reg, acetate_spec(run_mode="ml_go", relax_dtype="float32"))
+    dtypes = _relaxed_dtypes(reg)
+    assert dtypes and set(dtypes) == {"float32"}
+
+    again = run(reg, acetate_spec(run_mode="ml_go", relax_dtype="float32"))
+    assert not reg.conn.execute("SELECT COUNT(*) FROM tasks WHERE run_id=? AND kind='relax'",
+                                (again["run_id"],)).fetchone()[0]      # all reused
+    double = run(reg, acetate_spec(run_mode="ml_go"))
+    assert reg.conn.execute("SELECT COUNT(*) FROM tasks WHERE run_id=? AND kind='relax' AND "
+                            "status='done'", (double["run_id"],)).fetchone()[0]  # recomputed
+    assert set(_relaxed_dtypes(reg)) == {"float32", None}
+    assert first["status"] == "done"
+
+
+def test_the_proton_couple_is_relaxed_the_runs_way(reg, null_ml, fake_solvation):
+    import json
+
+    run(reg, acetate_spec(run_mode="ml_go", pathways=True, relax_dtype="float32"))
+    rows = reg.conn.execute(
+        "SELECT m.extras_json FROM geometries g JOIN methods m ON m.id = g.method_id "
+        "JOIN structure_tags t ON t.structure_id = g.structure_id "
+        "WHERE t.tag = 'reference' AND g.energy IS NOT NULL").fetchall()
+    assert rows and all(json.loads(r[0]).get("relax_dtype") == "float32" for r in rows)
+
+
+def test_a_version_11_spec_relaxes_in_double():
+    from dataclasses import replace
+
+    from mofsbu.spec import BuildSpec
+
+    old = BuildSpec.from_dict({"spec_version": 11, "molecules": [
+        {"name": "w", "smiles": "O", "multiplicity": 1}]})
+    assert old.relax_dtype == "float64"
+    with pytest.raises(ValueError, match="relax_dtype"):
+        replace(old, relax_dtype="float16")

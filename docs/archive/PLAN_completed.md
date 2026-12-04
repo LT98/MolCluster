@@ -310,6 +310,23 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
+- *(rev 79)* **Single-precision relaxation, opt-in (D33).** Relaxations are 94% of a run's wall
+  time, and one relax process per card already keeps the card 88% busy (a second adds 4%),
+  so the lever is the cost per relaxation. MACE ran in double precision, which these cards do
+  at a small fraction of single. Measured on 40 run-3 Cu–anthrarufin complexes (43–65 atoms) on cuda:1: single precision
+  throughout is 5.16× faster with the same step counts (median 24, max 49), 40/40 converged,
+  and a double single point on its final geometry within 0.002 meV (median, max 2.9) and
+  0.002 Å of a double relaxation. Spec v12 adds `relax_dtype` (`float64` default, `float32`):
+  relax in single, continue in double from that geometry (4.40×; the double stage took 0 steps
+  on all 40), so stored energies, forces and convergence are double. The method row gains
+  `relax_dtype: float32` only in that mode, so every existing row keeps its identity; reuse,
+  queueing and the proton couple key on it (`ensure_species` used to accept any energy at the
+  rung, which would have mixed a double H₃O⁺ into single-precision runs). Rejected: a fixed
+  40-step single start (single converges in fewer steps; restarting the optimiser lost its
+  history and put 3 of 40 in a neighbouring minimum, up to 61 meV). Found: single-precision GPU
+  relaxations are not repeatable (the same relaxation twice differed in 8 of 40, one by a
+  neighbouring minimum, 59.5 meV). Below single is not available: MACE converts only to float32
+  or float64.
 - *(rev 76)* **One MACE calculator per process; out-of-memory tasks go back to the queue (#104, PR #105).**
   The Cu–anthrarufin CN 6 run (production run 3) lost 319 relaxations to CUDA out-of-memory,
   all from the relax worker on the card that also drives the desktop, after 5,931 good ones;

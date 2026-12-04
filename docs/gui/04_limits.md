@@ -41,6 +41,14 @@ A v10 spec's `max_denticity` (default 6) lets a ligand bind one metal through 3+
 builder page posts `spec_version: 1`, which migrates to `max_denticity: 2`, so the page plans
 pairs only and has no control for it. Edit the spec file to use it.
 
+## Single-precision relaxation is spec-file only
+
+A v12 spec's `relax_dtype: "float32"` relaxes with MACE in single precision and finishes in
+double (D33): about 4.4× faster on Cu–anthrarufin complexes, with double-precision energies.
+The builder page posts `spec_version: 1`, which migrates to `float64`, and has no control for
+it. Its relaxations are filed under their own method rows, so a run in one precision does not
+reuse the other's.
+
 ## Solvation media are spec-file only
 
 A v11 spec's `solvation_media` names the continua a finished `pathways` run corrects its
