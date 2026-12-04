@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-SPEC_VERSION = 11
+SPEC_VERSION = 12
 
 # What to do with each structure once it is constructed.  Whether a mode can RUN is a
 # property of the machine, not of the spec: `energy.relax.mode_status()` asks the
@@ -335,6 +335,11 @@ class BuildSpec:
     # `energy.solvation.MEDIA`), each a set of `solvate` tasks.  Water is what every spec
     # before v11 got; the synthesis solvent is the reason to name another.
     solvation_media: tuple[str, ...] = ("alpb:water",)
+    # Precision of an ML relaxation (`energy.relax.RELAX_DTYPES`).  `float32` relaxes in
+    # single precision and finishes in double, so stored energies and forces stay double;
+    # its method rows say so (`relax_dtype`), so its relaxations are never reused for a
+    # double-precision run or the other way round.  Double is what every spec before v12 ran.
+    relax_dtype: str = "float64"
     note: str = ""
 
     def __post_init__(self) -> None:
@@ -397,6 +402,11 @@ class BuildSpec:
                 or self.relax_steps < 1):
             raise ValueError(f"relax_steps must be a whole number >= 1, got "
                              f"{self.relax_steps!r}")
+        from mofsbu.energy.relax import RELAX_DTYPES
+
+        if self.relax_dtype not in RELAX_DTYPES:
+            raise ValueError(f"relax_dtype must be one of {RELAX_DTYPES}, got "
+                             f"{self.relax_dtype!r}")
         media = self.solvation_media
         if isinstance(media, str):
             media = (media,)
@@ -458,6 +468,10 @@ class BuildSpec:
             # field is added rather than back-filled with "mace-mp-0" because a v3 spec
             # never expressed a choice and writing one in would invent provenance.
             d.setdefault("ml_model", None)
+        if version <= 11:
+            # v11 -> v12 adds `relax_dtype`.  Double precision is what every earlier run's
+            # relaxations used.
+            d.setdefault("relax_dtype", "float64")
         if version <= 10:
             # v10 -> v11 adds `solvation_media`.  Water alone is what every earlier run's
             # finalise stage corrected into.

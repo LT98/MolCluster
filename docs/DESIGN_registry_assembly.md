@@ -801,6 +801,24 @@ coordinates.
   (`test_cis_and_trans_bis_anthrarufin_copper_are_two_structures`), `tests/test_derive.py`
   (`test_a_relaxation_that_moves_cis_to_trans_is_filed_under_trans`).
 
+- **D33 (precision of an ML relaxation)** **A spec may relax in single precision; the stored
+  energy, forces and convergence are double, and the method row says how the geometry was
+  found.** `relax_dtype: float32` relaxes with MACE in float32, then continues in float64 from
+  that geometry to the same force threshold (`energy.relax.relax_geometry`). The method row gains
+  `relax_dtype: float32`; double precision adds nothing, so every row written before stays the
+  same identity and stays reusable. Reuse (`existing_relaxation`) and the proton couple
+  (`ensure_species`) key on it, so single and double relaxations are never mixed in one
+  equation. Measured (2026-12-04): 40 run-3 Cu–anthrarufin complexes (43–65 atoms) on cuda:1: double throughout 5.69 s median, single throughout 1.14 s (5.16×), single then double 4.40× with the double stage taking 0 steps on all 40; energies within 0.002 meV (median,
+  max 2.9) and geometries within 0.002 Å of a double relaxation. A fixed 40-step single start was
+  rejected: single precision converges in a median 24 steps, and restarting the optimiser lost
+  its history and put 3 of 40 in a neighbouring minimum (up to 61 meV). Single-precision GPU
+  relaxations are not repeatable run to run (8 of 40 differed, one by a neighbouring minimum,
+  59.5 meV); a stored relaxation is one sample of a flat surface, as it already was. Opt-in:
+  double stays the default. Tests: `tests/test_energy.py::
+  test_a_single_precision_relaxation_finishes_in_double_and_says_so`,
+  `tests/test_relax_pipeline.py::test_single_precision_relaxations_are_filed_and_reused_apart`,
+  `::test_the_proton_couple_is_relaxed_the_runs_way`.
+
 Every entry above is locked and has a test that fails if it is reversed. Revision
 history — how each one was argued and what it cost — is in
 [`archive/DESIGN_history.md`](archive/DESIGN_history.md).

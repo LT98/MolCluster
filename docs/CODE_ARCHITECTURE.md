@@ -188,6 +188,7 @@ Full text in `DESIGN_registry_assembly.md` §7.
 | **D29** | A `place` edge cites nothing; "made of what" is the composed ladder, never the free ion. CN is a construction scaffold — "saturated" is not a node property |
 | **D30** | Coordinates are stored as built; each geometry records its rows' link to canonical positions; nothing reads rows by position across builds (`geometry_graph`) |
 | **D31** | A relaxation that changes connectivity is filed under the species it became (new L1, `relaxation` edge); metal-donor bonds and proton transfers only, single piece only; a separation is held back pending the second-shell probe |
+| **D33** | `relax_dtype: float32` relaxes in single precision and finishes in double; the method row records `relax_dtype` (absent = double), and reuse and the proton couple key on it |
 | **D32** | L2 is written by every path from its own coordinates (orbit-keyed centres, donor classes, `?` kept); one sphere per isomer for every ligand; a relaxation that changes the arrangement is filed under the isomer it became. Pre-`iso2` registries are regenerated |
 
 **Open checkpoints:** C2 **half-resolved** (θ_geom = 0.15 Å, calibrated on xTB-relaxed

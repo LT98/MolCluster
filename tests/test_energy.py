@@ -556,3 +556,28 @@ def test_backends_share_one_calculator_and_never_reuse_a_result():
            for k, (mol, q, m) in enumerate(order)]
     assert got[0] == pytest.approx(got[3])           # the same structure, the same answer
     assert abs(got[0] - got[2]) > 0.1                # same positions, other charge: recomputed
+
+
+def test_a_single_precision_relaxation_finishes_in_double_and_says_so():
+    """`relax_dtype='float32'`: single-precision steps, a double-precision finish (energy,
+    forces, convergence), and a method row that records it."""
+    pytest.importorskip("torch", reason="the ML stack is not installed on this machine")
+    pytest.importorskip("mace", reason="the ML stack is not installed on this machine")
+    from mofsbu.energy.backends import MACEOmolBackend as Omol
+    from mofsbu.energy.relax import relax_geometry
+
+    if not Omol().available():
+        pytest.skip("MACE-OMOL-0 is not loadable on this machine")
+    sym = ["C", "C", "O", "O", "H", "H", "H"]
+    pos = [[0.0, 0.0, 0.0], [1.55, 0.05, 0.0], [2.10, 1.10, 0.05], [2.20, -1.05, 0.0],
+           [-0.40, 0.55, 0.90], [-0.35, 0.50, -0.85], [-0.40, -1.00, 0.05]]
+    single = relax_geometry(pos, sym, charge=-1, multiplicity=1, target=Fidelity.ML,
+                            ml_model="mace-omol-0", relax_dtype="float32")
+    double = relax_geometry(pos, sym, charge=-1, multiplicity=1, target=Fidelity.ML,
+                            ml_model="mace-omol-0")
+    assert single.converged and single.method.extras["relax_dtype"] == "float32"
+    assert "relax_dtype" not in double.method.extras
+    assert single.energy == pytest.approx(double.energy, abs=5e-3)
+    with pytest.raises(ValueError, match="relax_dtype"):
+        relax_geometry(pos, sym, charge=-1, multiplicity=1, target=Fidelity.ML,
+                       relax_dtype="float16")
