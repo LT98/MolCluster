@@ -310,7 +310,7 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
-- *(rev 78)* **Corrections run while the cards relax.** A run's phases ran one after
+- *(rev 78)* **Corrections run while the cards relax (PR #107).** A run's phases ran one after
   another: run 6 (CN 4 top-up) built for ~8 min, relaxed for 7.2 h with exactly 2.0 workers
   busy (one per card) and the CPU idle, then corrected for 27 min (62 workers busy) with both
   cards idle. Now each relax task queues its geometry's `solvate` tasks in the same transaction
