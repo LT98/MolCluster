@@ -108,7 +108,8 @@ What makes this page the useful one:
   drained: for a `pathways` run, how many one-proton deprotonation edges it wrote and why any
   were refused (written as soon as linking ends), then the continuum corrections, one set per
   spec `solvation_media` entry (`alpb:water` unless the spec names others). Those
-  are `solvate` tasks, one per geometry and medium, worked by the run's own workers on the CPU, so they
+  are `solvate` tasks, one per geometry and medium, queued as each relaxation finishes (CPU
+  workers take them while the cards relax the rest; the finalise stage queues what is left), worked by the run's own workers on the CPU, so they
   count in the settled total and in the *finalising* phase; their summary is written when
   they have all settled. Refusals carry the code `solvation_refused`.
 - **Liveness is computed, never stored.** The page asks whether a pid still exists rather

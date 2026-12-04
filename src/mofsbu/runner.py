@@ -676,6 +676,7 @@ def _components(payload: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 RELAX_PRIORITY = -10        # constructs drain first; relaxes are the expensive tail
+SOLVATE_PRIORITY = -20      # continuum corrections: CPU work behind every construct
 #: Longest an idle worker sleeps between looks at the queue; it starts at `poll`.
 MAX_IDLE_POLL = 5.0
 
@@ -1883,6 +1884,67 @@ def queue_relax(reg: Registry, spec: BuildSpec, task, out: "Outcome") -> int | N
                                  out.geometry_id, out.detail)
 
 
+def solvates_during_relax(spec: BuildSpec) -> bool:
+    """Does this run correct each relaxed energy as soon as it exists?  The same runs whose
+    finalise stage corrects (`pathways`, metals, energies, a medium, xTB installed)."""
+    if not (spec.pathways and spec.metals and spec.solvation_media):
+        return False
+    from mofsbu.energy.relax import MODE_FIDELITY
+
+    if (MODE_FIDELITY.get(spec.run_mode) or Fidelity.RAW) < Fidelity.ML:
+        return False
+    return _xtb_available()
+
+
+def _xtb_available() -> bool:
+    global _XTB_AVAILABLE
+    if _XTB_AVAILABLE is None:
+        from mofsbu.energy.backends import get_backend
+
+        _XTB_AVAILABLE = bool(get_backend("xtb").available())
+    return _XTB_AVAILABLE
+
+
+_XTB_AVAILABLE: bool | None = None
+
+
+def queue_solvate(reg: Registry, spec: BuildSpec, task, out: Outcome) -> int:
+    """Queue the continuum corrections of the geometry a relax task produced.
+
+    Queued as each relaxation completes, so the CPU workers correct while the GPUs are
+    still relaxing, rather than all at the end. Same criteria as
+    `energy.solvation.uncorrected` (an energy, converged, ML or above, gas phase), less any
+    already corrected or queued; the finalise stage queues whatever is left.
+    """
+    if task.kind != "relax" or out.geometry_id is None or not solvates_during_relax(spec):
+        return 0
+    row = reg.conn.execute(
+        "SELECT g.energy, g.converged, g.fidelity, m.solvent FROM geometries g "
+        "JOIN methods m ON m.id = g.method_id WHERE g.id=?", (out.geometry_id,)).fetchone()
+    if (row is None or row["energy"] is None or row["converged"] != 1
+            or row["solvent"] is not None or row["fidelity"] < int(Fidelity.ML)):
+        return 0
+    n = 0
+    for medium in spec.solvation_media:
+        if _has_correction(reg, out.geometry_id, medium) or reg.conn.execute(
+                "SELECT 1 FROM tasks WHERE kind='solvate' AND status IN ('pending','claimed') "
+                "AND json_extract(payload_json, '$.geometry_id') = ? AND "
+                "json_extract(payload_json, '$.medium') = ?", (out.geometry_id, medium)
+        ).fetchone():
+            continue
+        add_task(reg, task.run_id, "solvate", {"geometry_id": out.geometry_id,
+                                               "medium": medium}, priority=SOLVATE_PRIORITY)
+        n += 1
+    return n
+
+
+def _relax_live(reg: Registry, run_id: int) -> bool:
+    """Is any relaxation of this run still to finish (so more corrections may arrive)?"""
+    return reg.conn.execute(
+        "SELECT 1 FROM tasks WHERE run_id=? AND kind='relax' AND status IN ('pending', "
+        "'claimed') LIMIT 1", (run_id,)).fetchone() is not None
+
+
 def _queue_relax_geometry(reg: Registry, spec: BuildSpec, run_id: int, structure_id: int,
                           geometry_id: int, detail: dict[str, Any]) -> int | None:
     """The relax task for one stored geometry, unless this exact relaxation exists."""
@@ -2012,6 +2074,7 @@ def work(reg: Registry, spec: BuildSpec, run_id: int, *, limit: int | None = Non
             out = execute(reg, task, spec)
             out.detail["duration_ms"] = round((time.perf_counter() - started) * 1000)
             queue_relax(reg, spec, task, out)        # before completing: it notes a reuse
+            queue_solvate(reg, spec, task, out)      # in the same transaction as the result
             complete_task(reg, task.id, structure_id=out.structure_id,
                           geometry_id=out.geometry_id,
                           structure_created=out.structure_created,
@@ -2123,7 +2186,8 @@ def _gpu_pool() -> bool:
 def _worker_process(db_path: str, store_path: str, spec_json: str, run_id: int,
                     kinds: Sequence[str] | None = None,
                     exclude_kinds: Sequence[str] | None = None,
-                    more_coming: Any = None, env: dict[str, str] | None = None) -> None:
+                    more_coming: Any = None, env: dict[str, str] | None = None,
+                    until_relaxed: bool = False) -> None:
     """One worker, in its own process.  Arguments only — nothing is inherited.
 
     `more_coming` is an `mp.Event` the parent sets once the build workers have all
@@ -2138,10 +2202,15 @@ def _worker_process(db_path: str, store_path: str, spec_json: str, run_id: int,
     role = {RELAX_KINDS: "relax", FINALISE_KINDS: "finalise"}.get(tuple(kinds or ()), "build")
     name_process(f"mofsbu-{role}:{run_id}")
     with Registry(Path(db_path), BlobStore(Path(store_path))) as reg:
+        if until_relaxed:
+            # A CPU worker stays while relaxations remain: each one queues corrections.
+            wait_while = lambda: _relax_live(reg, run_id)          # noqa: E731
+        elif more_coming is not None:
+            wait_while = lambda: not more_coming.is_set()          # noqa: E731
+        else:
+            wait_while = None
         work(reg, BuildSpec.from_json(spec_json), run_id, kinds=kinds,
-             exclude_kinds=exclude_kinds,
-             wait_while=(None if more_coming is None else
-                         lambda: not more_coming.is_set()),
+             exclude_kinds=exclude_kinds, wait_while=wait_while,
              limit=relax_max_tasks() if role == "relax" else None,
              exit_on_oom=role == "relax")         # only relax workers are restarted
 
@@ -2228,9 +2297,14 @@ def execute_run(reg: Registry, spec: BuildSpec, run_id: int, *,
     # Build workers never claim a relax task when a relax worker exists: one shared queue
     # puts construction behind the optimiser, and on a GPU it also means several
     # processes on one card.
+    # With relax workers on the cards, the CPU workers correct each relaxed energy while
+    # the cards relax the rest: they stay until relaxation is done, xTB at a thread share.
+    overlap = pool.split and solvates_during_relax(spec)
+    build_env = [{**worker_env("build", i, split=pool.split),
+                  **(finalise_env(pool.build) if overlap else {})} for i in range(pool.build)]
     builders = [ctx.Process(target=_worker_process, args=args,
                             kwargs={"exclude_kinds": RELAX_KINDS if pool.split else None,
-                                    "env": worker_env("build", i, split=pool.split)},
+                                    "env": build_env[i], "until_relaxed": overlap},
                             name=f"mofsbu-build-{run_id}-{i}")
                 for i in range(pool.build)]
     builds_done = ctx.Event() if pool.split else None
@@ -2240,7 +2314,7 @@ def execute_run(reg: Registry, spec: BuildSpec, run_id: int, *,
                             name=f"mofsbu-relax-{run_id}-{i}")
                 for i in range(pool.relax)]
     for i, proc in enumerate(builders):
-        _start(proc, worker_env("build", i, split=pool.split))
+        _start(proc, build_env[i])
     for i, proc in enumerate(relaxers):
         _start(proc, worker_env("relax", i, split=True))
     try:
@@ -2370,7 +2444,8 @@ def _queue_solvate(reg: Registry, run_id: int, target: Fidelity, media: Sequence
             "json_extract(payload_json, '$.medium') = ?", (medium,))}
         for gid in uncorrected(reg, medium):
             if gid not in queued:
-                add_task(reg, run_id, "solvate", {"geometry_id": gid, "medium": medium})
+                add_task(reg, run_id, "solvate", {"geometry_id": gid, "medium": medium},
+                         priority=SOLVATE_PRIORITY)
                 n += 1
     return n, []
 
