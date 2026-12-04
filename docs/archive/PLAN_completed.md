@@ -310,7 +310,7 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
-- *(rev 79)* **Single-precision relaxation, opt-in (D33).** Relaxations are 94% of a run's wall
+- *(rev 79)* **Single-precision relaxation, opt-in (D33, PR #108).** Relaxations are 94% of a run's wall
   time, and one relax process per card already keeps the card 88% busy (a second adds 4%),
   so the lever is the cost per relaxation. MACE ran in double precision, which these cards do
   at a small fraction of single. Measured on 40 run-3 Cu–anthrarufin complexes (43–65 atoms) on cuda:1: single precision
