@@ -8,11 +8,61 @@ instead of a hard-coded dict that was true when it was typed.
 """
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
+from contextlib import contextmanager
+from dataclasses import replace
 from typing import Any
 
 from mofsbu._types import EnergyBackendUnavailable, Fidelity
 from mofsbu.energy.backends import RelaxResult, backend_for
+
+#: How an ML relaxation may run (spec `relax_dtype`).  `float32` relaxes in single precision,
+#: then finishes in double from that geometry, so the stored energy, forces and convergence
+#: are double-precision; measured on 40 Cu–anthrarufin complexes: 4.4× faster, the double
+#: stage taking 0 steps on all 40, energies within 0.002 meV (median) of a double relaxation.
+RELAX_DTYPES = ("float64", "float32")
+
+#: cuBLAS needs a fixed workspace to be deterministic, and reads it when CUDA starts in the
+#: process; relax workers set it at start-up (`runner._worker_process`), this is the fallback.
+CUBLAS_DETERMINISTIC = ":4096:8"
+
+
+@contextmanager
+def _deterministic_torch():
+    """Repeatable PyTorch for the duration; the previous settings restored after.
+
+    Two sources of run-to-run difference, both measured on MACE-OMOL in single precision:
+    * GPU sums in a varying order: repeated force evaluations on one 65-atom complex differed
+      by up to 1.7e-5 eV/Å (4.3e-14 in double), enough for a relaxation on a flat surface to
+      end in a neighbouring minimum.  Deterministic algorithms remove it.
+    * TorchScript fusion: e3nn's compiled code runs unfused for its first calls in a process
+      and fused after, so a worker's first relaxation differed (1.3e-7 Å) from its later
+      ones.  Fusion off makes a result independent of what the process ran before.
+    Together: 40 of 40 relaxations bit-identical across two processes, at 4.3× over double
+    (fusion off is no slower).  The fuser switches are private `torch._C` functions.
+    """
+    import torch
+
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", CUBLAS_DETERMINISTIC)
+    before = (torch.are_deterministic_algorithms_enabled(),
+              torch._C._jit_texpr_fuser_enabled(), torch._C._jit_can_fuse_on_gpu())
+    torch.use_deterministic_algorithms(True)
+    torch._C._jit_set_texpr_fuser_enabled(False)
+    torch._C._jit_override_can_fuse_on_gpu(False)
+    try:
+        yield
+    finally:
+        torch.use_deterministic_algorithms(before[0])
+        torch._C._jit_set_texpr_fuser_enabled(before[1])
+        torch._C._jit_override_can_fuse_on_gpu(before[2])
+
+
+def with_relax_dtype(method: Any, relax_dtype: str) -> Any:
+    """The method row of a relaxation run at `relax_dtype`: double leaves it as it always was."""
+    if relax_dtype == "float64":
+        return method
+    return replace(method, extras={**method.extras, "relax_dtype": relax_dtype})
 
 # Which fidelity each run mode is asking for.  One place, because the spec, the planner
 # and the capability read-out all need the same answer.
@@ -39,7 +89,7 @@ MODE_FIDELITY: dict[str, Fidelity] = {
 def relax_geometry(coords: Any, symbols: Sequence[str], *, charge: int, multiplicity: int,
                    target: Fidelity, solvent: str | None = None,
                    max_steps: int = 500, fmax: float = 0.20,
-                   ml_model: str | None = None) -> RelaxResult:
+                   ml_model: str | None = None, relax_dtype: str = "float64") -> RelaxResult:
     """Optimise a geometry to the requested fidelity, returning coords + energy.
 
     Raises `NotBuiltYet` if no backend serves that rung (DFT), and
@@ -47,13 +97,25 @@ def relax_geometry(coords: Any, symbols: Sequence[str], *, charge: int, multipli
     the workstation give different answers to the second question and the same answer
     to the first, which is why they are different exceptions.
     """
+    if relax_dtype not in RELAX_DTYPES:
+        raise ValueError(f"relax_dtype must be one of {RELAX_DTYPES}, got {relax_dtype!r}")
     backend = backend_for(target, ml_model=ml_model)
     if not backend.available():
         raise EnergyBackendUnavailable(
             f"{target.name} relaxation needs the {backend.name} backend: "
             f"{backend.install_hint()}")
-    return backend.relax(list(symbols), coords, charge=charge, multiplicity=multiplicity,
-                         solvent=solvent, fmax=fmax, steps=max_steps)
+    if relax_dtype == "float64" or target is not Fidelity.ML:
+        return backend.relax(list(symbols), coords, charge=charge, multiplicity=multiplicity,
+                             solvent=solvent, fmax=fmax, steps=max_steps)
+    fast = backend_for(target, ml_model=ml_model, default_dtype=relax_dtype)
+    with _deterministic_torch():                  # repeatable: same start, same result
+        first = fast.relax(list(symbols), coords, charge=charge, multiplicity=multiplicity,
+                           solvent=solvent, fmax=fmax, steps=max_steps)
+        final = backend.relax(list(symbols), first.positions, charge=charge,
+                              multiplicity=multiplicity, solvent=solvent, fmax=fmax,
+                              steps=max_steps)
+    return replace(final, method=with_relax_dtype(final.method, relax_dtype),
+                   n_steps=first.n_steps + final.n_steps, initial_energy=first.initial_energy)
 
 
 def single_point(coords: Any, symbols: Sequence[str], *, charge: int, multiplicity: int,

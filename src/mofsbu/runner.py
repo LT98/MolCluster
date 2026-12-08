@@ -695,7 +695,8 @@ def resolve_ml_model(spec: BuildSpec) -> str:
 
 
 def relax_method_spec(reg: Registry, structure_id: int, target: Fidelity,
-                      solvent: str | None = None, ml_model: str | None = None):
+                      solvent: str | None = None, ml_model: str | None = None,
+                      relax_dtype: str = "float64"):
     """The MethodSpec a relaxation WOULD produce, without running it.
 
     This is what makes "has this already been computed?" answerable before spending the
@@ -703,22 +704,23 @@ def relax_method_spec(reg: Registry, structure_id: int, target: Fidelity,
     solvent, charge, multiplicity, device — from the structure's own charge and spin,
     which is everything the `methods` row is keyed on.
     """
-    from mofsbu.energy.relax import backend_for
+    from mofsbu.energy.relax import backend_for, with_relax_dtype
 
     row = reg.conn.execute(
         "SELECT net_charge, multiplicity FROM structures WHERE id=?",
         (structure_id,)).fetchone()
     if row is None:
         raise MofsbuError(f"no structure {structure_id}")
-    return backend_for(target, ml_model=ml_model).method_spec(
+    spec = backend_for(target, ml_model=ml_model).method_spec(
         charge=int(row["net_charge"]), multiplicity=int(row["multiplicity"]),
         solvent=solvent)
+    return with_relax_dtype(spec, relax_dtype) if target is Fidelity.ML else spec
 
 
 def existing_relaxation(reg: Registry, source_geometry_id: int, target: Fidelity,
                         structure_id: int, solvent: str | None = None,
                         ml_model: str | None = None, *,
-                        fmax: float | None = None) -> int | None:
+                        fmax: float | None = None, relax_dtype: str = "float64") -> int | None:
     """The geometry this exact relaxation already produced, or None.
 
     Keyed on (source geometry, method row).  Deliberately NOT on the structure alone:
@@ -731,7 +733,7 @@ def existing_relaxation(reg: Registry, source_geometry_id: int, target: Fidelity
     from mofsbu.registry import find_method_id
 
     try:
-        spec = relax_method_spec(reg, structure_id, target, solvent, ml_model)
+        spec = relax_method_spec(reg, structure_id, target, solvent, ml_model, relax_dtype)
     except Exception:                                                   # noqa: BLE001
         # Cannot describe the method (backend gone?).  Say "unknown", not "no": the
         # executor re-checks, and queueing a task that turns out redundant is cheap
@@ -823,8 +825,10 @@ def _execute_relax(reg: Registry, task, spec: BuildSpec) -> Outcome:
     # machine.  `spec.ml_model` is the fallback for tasks queued before this field
     # existed; None then resolves to the declared default, as it always did.
     ml_model = payload.get("ml_model", spec.ml_model)
+    relax_dtype = payload.get("relax_dtype", "float64")      # absent = double, as before v12
     already = existing_relaxation(reg, source_gid, target, structure_id,
-                                  payload.get("solvent"), ml_model, fmax=payload.get("fmax"))
+                                  payload.get("solvent"), ml_model, fmax=payload.get("fmax"),
+                                  relax_dtype=relax_dtype)
     if already is not None:
         return Outcome(structure_id, already, None, False,
                        {"relax": {"skipped": "already relaxed at this level of theory",
@@ -836,7 +840,8 @@ def _execute_relax(reg: Registry, task, spec: BuildSpec) -> Outcome:
                               ("max_steps", payload.get("steps"))) if v is not None}
     result = relax_geometry(coords, symbols, charge=int(graph.charge),
                             multiplicity=int(graph.multiplicity), target=target,
-                            solvent=payload.get("solvent"), ml_model=ml_model, **conv)
+                            solvent=payload.get("solvent"), ml_model=ml_model,
+                            relax_dtype=relax_dtype, **conv)
 
     # A relaxation MOVES ATOMS, so whatever QC said about the construct is a statement
     # about coordinates that no longer exist.  Storing the result unchecked is how a
@@ -1955,8 +1960,10 @@ def _queue_relax_geometry(reg: Registry, spec: BuildSpec, run_id: int, structure
     target = MODE_FIDELITY.get(spec.run_mode)
     if target is None:
         return None
+    relax_dtype = spec.relax_dtype if target is Fidelity.ML else "float64"
     reused = existing_relaxation(reg, geometry_id, target, structure_id,
-                                 None, spec.ml_model, fmax=spec.relax_fmax)
+                                 None, spec.ml_model, fmax=spec.relax_fmax,
+                                 relax_dtype=relax_dtype)
     if reused is not None:
         # Recorded on the build task, so a run can say how much it did not recompute.
         detail["relax_reused"] = reused
@@ -1975,6 +1982,9 @@ def _queue_relax_geometry(reg: Registry, spec: BuildSpec, run_id: int, structure
         # Resolved at QUEUE time and carried in the payload, so the theory is fixed by
         # the run rather than by whichever machine happens to claim the task.
         "ml_model": resolve_ml_model(spec) if target is Fidelity.ML else None,
+        # Only when single precision, so a double-precision run queues the payload it
+        # always did.
+        **({"relax_dtype": relax_dtype} if relax_dtype != "float64" else {}),
     }, priority=RELAX_PRIORITY)
 
 
@@ -2196,6 +2206,10 @@ def _worker_process(db_path: str, store_path: str, spec_json: str, run_id: int,
     `env` (`worker_env`) is applied first, before anything imports torch or cupy.
     """
     os.environ.update(env or {})
+    # Before anything starts CUDA: deterministic cuBLAS for single-precision relaxations
+    # (D33) needs a fixed workspace, read once when CUDA starts.  Harmless otherwise.
+    from mofsbu.energy.relax import CUBLAS_DETERMINISTIC
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", CUBLAS_DETERMINISTIC)
     from mofsbu.config import name_process, relax_max_tasks
     from mofsbu.registry import BlobStore
 
@@ -2496,7 +2510,9 @@ def finalise_run(reg: Registry, spec: BuildSpec, run_id: int, *,
     ml_model = resolve_ml_model(spec) if target is Fidelity.ML else None
     touch_run(reg, run_id)
     reg.conn.commit()
-    water, hydronium = ensure_couple(reg, target=target, ml_model=ml_model)
+    water, hydronium = ensure_couple(
+        reg, target=target, ml_model=ml_model,
+        relax_dtype=spec.relax_dtype if target is Fidelity.ML else "float64")
     written = link_protomers(reg, water_id=water, hydronium_id=hydronium)
     refused: dict[str, int] = {}
     for w in written:
