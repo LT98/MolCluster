@@ -257,7 +257,8 @@ def test_finalise_workers_share_the_cores_and_see_no_card(monkeypatch):
     from mofsbu.runner import finalise_env
 
     monkeypatch.setattr(os, "cpu_count", lambda: 128)
-    assert finalise_env(16) == {"CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "8"}
+    assert finalise_env(16) == {"CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "8",
+                                "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
     assert finalise_env(500)["OMP_NUM_THREADS"] == "1"
 
 
@@ -438,3 +439,59 @@ def test_a_version_11_spec_relaxes_in_double():
     assert old.relax_dtype == "float64"
     with pytest.raises(ValueError, match="relax_dtype"):
         replace(old, relax_dtype="float16")
+def test_a_spawned_child_starts_with_the_settings_it_was_given(tmp_path):
+    """#102: a worker's thread limits must be in its environment before it imports anything."""
+    import multiprocessing as mp
+    import os
+
+    import spawn_probe
+    from mofsbu.runner import spawn_env
+
+    out = tmp_path / "seen"
+    with spawn_env({"MOFSBU_SPAWN_PROBE": "7"}):
+        child = mp.get_context("spawn").Process(target=spawn_probe.record, args=(str(out),))
+        child.start()
+    child.join(timeout=120)
+    assert child.exitcode == 0 and out.read_text() == "7"
+    assert "MOFSBU_SPAWN_PROBE" not in os.environ          # the parent is left as it was
+
+
+# ── corrections are queued as each relaxation completes ──────────────────────
+
+def test_each_relaxation_queues_its_own_corrections(reg, null_ml, fake_solvation, monkeypatch):
+    """With the finalise stage's own queueing switched off, every relaxed energy still gets
+    its correction: they were queued as each relaxation finished, for CPU workers to take
+    while the cards relax the rest."""
+    import mofsbu.runner as runner_mod
+
+    monkeypatch.setattr(runner_mod, "_queue_solvate", lambda *a, **kw: (0, []))
+    monkeypatch.setattr(runner_mod, "_XTB_AVAILABLE", True)
+    rid = run(reg, acetate_spec(run_mode="ml_go", pathways=True,
+                                solvation_media=("alpb:water", "alpb:dmf")))["run_id"]
+    relaxed = reg.conn.execute(
+        "SELECT COUNT(*) FROM geometries g JOIN methods m ON m.id = g.method_id WHERE "
+        "g.energy IS NOT NULL AND g.converged = 1 AND m.solvent IS NULL AND g.fidelity >= ? "
+        "AND g.relaxed_from IS NOT NULL", (int(Fidelity.ML),)).fetchone()[0]
+    rows = reg.conn.execute("SELECT status, priority FROM tasks WHERE run_id=? AND "
+                            "kind='solvate'", (rid,)).fetchall()
+    assert relaxed and len(rows) == 2 * relaxed
+    assert all(r["status"] == "done" and r["priority"] == runner_mod.SOLVATE_PRIORITY
+               for r in rows)
+
+
+def test_a_run_without_corrections_queues_none_during_relaxation(reg, null_ml, fake_solvation):
+    rid = run(reg, acetate_spec(run_mode="ml_go", pathways=False))["run_id"]
+    assert not reg.conn.execute("SELECT COUNT(*) FROM tasks WHERE run_id=? AND kind='solvate'",
+                                (rid,)).fetchone()[0]
+
+
+def test_relaxation_is_live_while_any_relax_task_is_open(reg):
+    from mofsbu.registry.jobs import add_task, create_run
+    from mofsbu.runner import _relax_live
+
+    rid = create_run(reg, acetate_spec())
+    assert not _relax_live(reg, rid)
+    tid = add_task(reg, rid, "relax", {"structure_id": 1, "geometry_id": 1, "target": 2})
+    assert _relax_live(reg, rid)
+    reg.conn.execute("UPDATE tasks SET status='done' WHERE id=?", (tid,))
+    assert not _relax_live(reg, rid)

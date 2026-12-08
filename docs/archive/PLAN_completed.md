@@ -334,6 +334,30 @@ built, and what the building turned up that the diagnosis had not.
   `CUBLAS_WORKSPACE_CONFIG` at start-up: 40 of 40 relaxations bit-identical across two
   processes, at 4.27–4.30× over double (deterministic with fusion on was 4.06×). Below single is
   not available: MACE converts only to float32 or float64.
+- *(rev 78)* **Corrections run while the cards relax (PR #107).** A run's phases ran one after
+  another: run 6 (CN 4 top-up) built for ~8 min, relaxed for 7.2 h with exactly 2.0 workers
+  busy (one per card) and the CPU idle, then corrected for 27 min (62 workers busy) with both
+  cards idle. Now each relax task queues its geometry's `solvate` tasks in the same transaction
+  as its result (`runner.queue_solvate`, same criteria as `energy.solvation.uncorrected`, one per
+  spec medium, `SOLVATE_PRIORITY` behind every construct). In a run with relax workers on the
+  cards, the CPU workers stay while any relaxation is open (`until_relaxed`) and take the
+  corrections as they arrive, each started with its share of the cores (`finalise_env`,
+  applied at spawn, #102). The finalise stage still links protomers at the end and queues only
+  what is left (derived filings). Measured beside it: a second or third relax process per card
+  adds 4–6% (21.5 → 22.3 → 22.7 relaxations/min on cuda:1, GPU 88 → 97 → 99%), so one per card
+  stays the default and the CPU work is what overlaps.
+- *(rev 77)* **A worker's thread limits are set before it starts (#102, PR #106).** `scripts/solvate.py
+  --workers` and the finalise drain set `OMP_NUM_THREADS` inside each spawned child, but a
+  spawned child imports the parent's main module and the energy stack before its target runs,
+  and the thread pools are sized then. Measured with `--workers 4` on 128 cores: 159 threads per
+  worker, `OMP_NUM_THREADS` absent from its environment. Now `runner.spawn_env` applies a
+  child's settings in the parent while it starts, under a lock, and restores them; every spawn
+  goes through it (build, relax, restarted relax, finalise, and the `solvate.py` pool, which
+  starts its processes on construction). That alone gave 63 threads, because NumPy's
+  OpenBLAS starts its own pool sized from `OMP_NUM_THREADS` beside tblite's OpenMP pool, so
+  `finalise_env` also pins `OPENBLAS_NUM_THREADS` and `MKL_NUM_THREADS` to 1: 32 threads per
+  worker, the share intended. No speed figure: the machine was loaded by Slurm jobs holding
+  112 of its cores (#103).
 - *(rev 76)* **One MACE calculator per process; out-of-memory tasks go back to the queue (#104, PR #105).**
   The Cu–anthrarufin CN 6 run (production run 3) lost 319 relaxations to CUDA out-of-memory,
   all from the relax worker on the card that also drives the desktop, after 5,931 good ones;
