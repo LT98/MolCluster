@@ -131,7 +131,7 @@ Reaction-balanced energies — the fix for the charged-ion reference problem (M7
 | `store_reaction_energy(reg, reaction_id, energy, *, force) -> None`* | Record dE on the reaction, with the method and fidelity that produced it. |  |
 | `put_balanced_reaction(reg, product_structure_id, *, reagents, leaving, chelators, solvents, kind, note, depth) -> int`* | Store a reaction and REFUSE it if it does not balance. |  |
 
-### `relax` (172 lines)
+### `relax` (209 lines)
 
 Geometry optimisation — the caller-facing half of the energy layer (M7).
 

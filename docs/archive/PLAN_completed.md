@@ -323,10 +323,17 @@ built, and what the building turned up that the diagnosis had not.
   queueing and the proton couple key on it (`ensure_species` used to accept any energy at the
   rung, which would have mixed a double H₃O⁺ into single-precision runs). Rejected: a fixed
   40-step single start (single converges in fewer steps; restarting the optimiser lost its
-  history and put 3 of 40 in a neighbouring minimum, up to 61 meV). Found: single-precision GPU
-  relaxations are not repeatable (the same relaxation twice differed in 8 of 40, one by a
-  neighbouring minimum, 59.5 meV). Below single is not available: MACE converts only to float32
-  or float64.
+  history and put 3 of 40 in a neighbouring minimum, up to 61 meV). Found and fixed:
+  single-precision GPU relaxations were not repeatable (the same relaxation twice differed in 8
+  of 40, one by a neighbouring minimum, 59.5 meV). Two causes, both measured: GPU sums in a
+  varying order (repeated force evaluations on one 65-atom complex differed by up to 1.7e-5 eV/Å
+  in single, 4.3e-14 in double; PyTorch's deterministic algorithms made them bit-identical), and
+  TorchScript fusing e3nn's kernels only after a process's first calls (a worker's first
+  relaxation differed by 1.3e-7 Å from its later ones; fusion off removed it, at no cost). The
+  single-precision path now runs with both (restored after) and relax workers set
+  `CUBLAS_WORKSPACE_CONFIG` at start-up: 40 of 40 relaxations bit-identical across two
+  processes, at 4.27–4.30× over double (deterministic with fusion on was 4.06×). Below single is
+  not available: MACE converts only to float32 or float64.
 - *(rev 76)* **One MACE calculator per process; out-of-memory tasks go back to the queue (#104, PR #105).**
   The Cu–anthrarufin CN 6 run (production run 3) lost 319 relaxations to CUDA out-of-memory,
   all from the relax worker on the card that also drives the desktop, after 5,931 good ones;

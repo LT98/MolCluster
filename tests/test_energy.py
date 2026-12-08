@@ -578,6 +578,19 @@ def test_a_single_precision_relaxation_finishes_in_double_and_says_so():
     assert single.converged and single.method.extras["relax_dtype"] == "float32"
     assert "relax_dtype" not in double.method.extras
     assert single.energy == pytest.approx(double.energy, abs=5e-3)
+    # Repeatable: deterministic kernels, so the same start gives the same answer, bit for bit,
+    # and the process's own setting is left as it was.
+    import numpy as np
+    import torch
+
+    settings = (torch.are_deterministic_algorithms_enabled(),
+                torch._C._jit_texpr_fuser_enabled(), torch._C._jit_can_fuse_on_gpu())
+    again = relax_geometry(pos, sym, charge=-1, multiplicity=1, target=Fidelity.ML,
+                           ml_model="mace-omol-0", relax_dtype="float32")
+    assert again.energy == single.energy      # the first relaxation of the process included
+    assert np.array_equal(np.asarray(again.positions), np.asarray(single.positions))
+    assert settings == (torch.are_deterministic_algorithms_enabled(),
+                        torch._C._jit_texpr_fuser_enabled(), torch._C._jit_can_fuse_on_gpu())
     with pytest.raises(ValueError, match="relax_dtype"):
         relax_geometry(pos, sym, charge=-1, multiplicity=1, target=Fidelity.ML,
                        relax_dtype="float16")

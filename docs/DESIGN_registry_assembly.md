@@ -811,11 +811,16 @@ coordinates.
   equation. Measured (2026-12-04): 40 run-3 Cu–anthrarufin complexes (43–65 atoms) on cuda:1: double throughout 5.69 s median, single throughout 1.14 s (5.16×), single then double 4.40× with the double stage taking 0 steps on all 40; energies within 0.002 meV (median,
   max 2.9) and geometries within 0.002 Å of a double relaxation. A fixed 40-step single start was
   rejected: single precision converges in a median 24 steps, and restarting the optimiser lost
-  its history and put 3 of 40 in a neighbouring minimum (up to 61 meV). Single-precision GPU
-  relaxations are not repeatable run to run (8 of 40 differed, one by a neighbouring minimum,
-  59.5 meV); a stored relaxation is one sample of a flat surface, as it already was. Opt-in:
+  its history and put 3 of 40 in a neighbouring minimum (up to 61 meV). **Repeatable by
+  construction:** without it, single-precision GPU relaxations differed run to run (8 of 40,
+  one by a neighbouring minimum, 59.5 meV), from GPU sums in a varying order (forces differing
+  by up to 1.7e-5 eV/Å on one structure) and from TorchScript fusing e3nn's kernels only after
+  a process's first calls. The single-precision path runs with PyTorch's deterministic
+  algorithms and TorchScript fusion off (restored after), and relax workers set
+  `CUBLAS_WORKSPACE_CONFIG` at start-up: 40 of 40 bit-identical across two processes, the first
+  relaxation in a process included, at 4.3× over double. Opt-in:
   double stays the default. Tests: `tests/test_energy.py::
-  test_a_single_precision_relaxation_finishes_in_double_and_says_so`,
+  test_a_single_precision_relaxation_finishes_in_double_and_says_so` (two runs bit-identical),
   `tests/test_relax_pipeline.py::test_single_precision_relaxations_are_filed_and_reused_apart`,
   `::test_the_proton_couple_is_relaxed_the_runs_way`.
 

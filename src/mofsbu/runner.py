@@ -2105,6 +2105,10 @@ def _worker_process(db_path: str, store_path: str, spec_json: str, run_id: int,
     `env` (`worker_env`) is applied first, before anything imports torch or cupy.
     """
     os.environ.update(env or {})
+    # Before anything starts CUDA: deterministic cuBLAS for single-precision relaxations
+    # (D33) needs a fixed workspace, read once when CUDA starts.  Harmless otherwise.
+    from mofsbu.energy.relax import CUBLAS_DETERMINISTIC
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", CUBLAS_DETERMINISTIC)
     from mofsbu.config import name_process, relax_max_tasks
     from mofsbu.registry import BlobStore
 
