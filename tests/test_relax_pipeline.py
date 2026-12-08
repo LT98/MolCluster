@@ -257,7 +257,8 @@ def test_finalise_workers_share_the_cores_and_see_no_card(monkeypatch):
     from mofsbu.runner import finalise_env
 
     monkeypatch.setattr(os, "cpu_count", lambda: 128)
-    assert finalise_env(16) == {"CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "8"}
+    assert finalise_env(16) == {"CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "8",
+                                "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
     assert finalise_env(500)["OMP_NUM_THREADS"] == "1"
 
 
@@ -390,3 +391,20 @@ def test_the_relax_task_limit_is_declared(monkeypatch):
     monkeypatch.setenv("MOFSBU_RELAX_MAX_TASKS", "lots")
     with pytest.raises(ValueError):
         relax_max_tasks()
+
+
+def test_a_spawned_child_starts_with_the_settings_it_was_given(tmp_path):
+    """#102: a worker's thread limits must be in its environment before it imports anything."""
+    import multiprocessing as mp
+    import os
+
+    import spawn_probe
+    from mofsbu.runner import spawn_env
+
+    out = tmp_path / "seen"
+    with spawn_env({"MOFSBU_SPAWN_PROBE": "7"}):
+        child = mp.get_context("spawn").Process(target=spawn_probe.record, args=(str(out),))
+        child.start()
+    child.join(timeout=120)
+    assert child.exitcode == 0 and out.read_text() == "7"
+    assert "MOFSBU_SPAWN_PROBE" not in os.environ          # the parent is left as it was
