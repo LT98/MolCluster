@@ -256,7 +256,7 @@ def test_finalise_workers_share_the_cores_and_see_no_card(monkeypatch):
 
     from mofsbu.runner import finalise_env
 
-    monkeypatch.setattr(os, "cpu_count", lambda: 128)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: set(range(128)))
     assert finalise_env(16) == {"CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "8",
                                 "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
     assert finalise_env(500)["OMP_NUM_THREADS"] == "1"

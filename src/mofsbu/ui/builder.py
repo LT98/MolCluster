@@ -171,9 +171,10 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
             # be selected and a model that is gets named rather than called "MACE".
             "ml_models": [{"id": key, **entry} for key, entry in models.items()],
             "max_degree_implemented": 1,
-            "degree_note": ("degree 1 = complete one centre's coordination sphere. "
-                            "degree 2+ = polynuclear / extended growth — not implemented, "
-                            "needs M5 (assembly.join) and M6 (multi-centre placer)."),
+            "degree_note": ("degree 1 = complete one centre's coordination sphere, the "
+                            "only degree this page submits. Polynuclear nodes are built "
+                            "from a route spec with scripts/run_spec.py "
+                            "(docs/gui/04_limits.md)."),
             "geometries": sorted(GEOMETRIES),
             # Both count fields take a RANGE, and the page says so rather than leaving it
             # to be discovered: sweeping one to three ligand copies is one experiment.
@@ -439,7 +440,10 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
 
     @router.get("/api/library")
     def get_library() -> dict[str, Any]:
-        return {"molecules": [e.__dict__ for e in library.load()]}
+        return {"molecules": [{**e.__dict__, "source": source}
+                              for e, source in library.load_all()],
+                "personal_path": str(library.personal_path()),
+                "reference_path": str(library.LIBRARY_PATH)}
 
     @router.post("/api/library")
     def add_to_library(payload: dict = Body(...)) -> dict[str, Any]:
@@ -453,11 +457,14 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
                                 note=payload.get("note") or "")
         except MofsbuError as exc:
             raise HTTPException(400, str(exc)) from exc
-        return {"added": entry.__dict__, "path": str(library.LIBRARY_PATH)}
+        return {"added": entry.__dict__, "path": str(library.personal_path())}
 
     @router.delete("/api/library/{name}")
     def remove_from_library(name: str) -> dict[str, Any]:
-        return {"removed": library.remove(name)}
+        try:
+            return {"removed": library.remove(name)}
+        except library.ReferenceEntryError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     # ── spec files ───────────────────────────────────────────────────────────
 
@@ -505,6 +512,25 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
                 raise HTTPException(404, f"no spec {name} in {label}")
             return {"name": name, "source": label, "spec": BuildSpec.load(path).to_dict()}
         raise HTTPException(404, f"unknown source {source!r}")
+
+    @router.post("/api/spec/unsent")
+    def unsent_fields(payload: dict = Body(...)) -> dict[str, Any]:
+        """The fields of a loaded spec that the page's own spec would not carry.
+
+        The page posts a subset of the spec (`buildSpec` in builder.html); everything else
+        is filled by migration or default.  Both specs are normalised by `BuildSpec` and
+        compared, so a submit that would silently drop routes, a geometry choice or a
+        relaxation setting is named before it happens.  Writes nothing.
+        """
+        try:
+            loaded = BuildSpec.from_dict(payload.get("loaded") or {}).to_dict()
+            page = BuildSpec.from_dict(payload.get("page") or {}).to_dict()
+        except (TypeError, ValueError) as exc:
+            return {"ok": False, "reason": str(exc), "fields": []}
+        return {"ok": True, "fields": [
+            {"field": k, "loaded": loaded.get(k), "page": page.get(k)}
+            for k in sorted(set(loaded) | set(page))
+            if k != "spec_version" and loaded.get(k) != page.get(k)]}
 
     # ── specs and runs ───────────────────────────────────────────────────────
 

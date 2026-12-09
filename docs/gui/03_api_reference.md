@@ -5,6 +5,11 @@ which is the point of keeping run state in the task table rather than in the pag
 
 Two routers: `ui/app.py` (the read-only viewer) and `ui/builder.py` (the only writer).
 
+A server started by the launcher answers only requests that carry its access token
+(`ui/access.py`): the `mofsbu_token_<port>` cookie the printed `?token=` URL sets, or an
+`X-Mofsbu-Token` header. Anything else gets a 403. `curl -H "X-Mofsbu-Token: $(cat
+~/.config/mofsbu/ui-token)" …` from a script.
+
 | Method | Path | Area | Notes |
 |---|---|---|---|
 | GET | `/` | Registry | the viewer page |
@@ -12,17 +17,19 @@ Two routers: `ui/app.py` (the read-only viewer) and `ui/builder.py` (the only wr
 | GET | `/runs` | Runs | the run inspector page |
 | GET | `/graph` | Graph | the formation-energy graph page |
 | GET | `/api/capabilities` | Builder | what the pipeline can do; the page renders from this |
-| GET | `/api/compute` | Setup | devices present, and the one declared |
-| POST | `/api/compute` | Setup | declare the device for this server |
+| GET | `/api/compute` | Setup | devices present, and the one declared; `cpus`/`cpu_source` (`slurm-allocation`, `affinity`, `cpu_count`), `max_workers` (the launcher's ceiling or null), `queue`/`inside`/`note` (Slurm), `oversubscribed` |
+| POST | `/api/compute` | Setup | declare the device and worker count for this server; 400 above `MOFSBU_MAX_WORKERS` |
 | GET | `/api/databases` | Setup | list registries |
 | POST | `/api/databases` | Setup | create one |
 | POST | `/api/database/select` | Setup | switch the whole app to one |
 | POST | `/api/molecule/preview` | Builder | embed + perceive a SMILES (≤300 atoms) |
-| GET | `/api/library` | Builder | saved molecules |
-| POST | `/api/library` | Builder | save one |
+| GET | `/api/library` | Builder | saved molecules, each with `source` (`personal` or `reference`) |
+| POST | `/api/library` | Builder | save one to the personal library (`<data root>/molecule_library.json`) |
+| DELETE | `/api/library/{name}` | Builder | remove a personal entry; 409 for a reference-only one |
 | GET | `/api/specs` | Builder | list named specs |
 | GET | `/api/specs/{source}/{name}` | Builder | load one |
 | POST | `/api/spec` | Builder | write one |
+| POST | `/api/spec/unsent` | Builder | `{loaded, page}` → the `fields` where the page's spec differs from the loaded one, i.e. what a resubmit from the page would drop or change; writes nothing |
 | POST | `/api/estimate` | Builder | **the same enumeration submitting performs**; `large` flags a run above 12000 tasks (advisory — a submitted spec is never cut); `capped` is only ever filled by guarded backend planning |
 | POST | `/api/runs` | Runs | queue a run |
 | GET | `/api/runs` | Runs | list runs, with computed liveness |

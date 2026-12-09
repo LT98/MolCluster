@@ -18,7 +18,7 @@ from mofsbu.config import (
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
     for var in ("MOFSBU_DEVICE", "MOFSBU_DEVICE_PHYSICAL", "MOFSBU_DEVICE_LABEL",
-                "MOFSBU_RELAX_WORKERS"):
+                "MOFSBU_RELAX_WORKERS", "CUDA_VISIBLE_DEVICES"):
         monkeypatch.delenv(var, raising=False)
 
 
@@ -51,6 +51,27 @@ def test_a_single_indexed_card_is_pinned_too(monkeypatch):
     assert runner.worker_env("relax", 0, split=True) == {
         "CUDA_VISIBLE_DEVICES": "1", "MOFSBU_DEVICE": "cuda:0",
         "MOFSBU_DEVICE_PHYSICAL": "cuda:1", "MOFSBU_DEVICE_LABEL": "cuda:1"}
+
+
+def test_under_a_parent_mask_a_card_is_the_parents_nth_visible_one(monkeypatch):
+    """A server started with one card visible must not pin its relax worker to card 0."""
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "1")
+    monkeypatch.setenv("MOFSBU_DEVICE", "cuda")
+    assert runner.worker_env("relax", 0, split=True) == {
+        "CUDA_VISIBLE_DEVICES": "1", "MOFSBU_DEVICE": "cuda:0",
+        "MOFSBU_DEVICE_PHYSICAL": "cuda:1", "MOFSBU_DEVICE_LABEL": "cuda"}
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "2,3")
+    monkeypatch.setenv("MOFSBU_DEVICE", "cuda:0,cuda:1")
+    envs = [runner.worker_env("relax", i, split=True) for i in range(2)]
+    assert [e["CUDA_VISIBLE_DEVICES"] for e in envs] == ["2", "3"]
+    assert [e["MOFSBU_DEVICE_PHYSICAL"] for e in envs] == ["cuda:2", "cuda:3"]
+
+
+def test_a_card_outside_the_parent_mask_is_refused(monkeypatch):
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "1")
+    monkeypatch.setenv("MOFSBU_DEVICE", "cuda:1")
+    with pytest.raises(ValueError, match="not visible here"):
+        runner.worker_env("relax", 0, split=True)
 
 
 def test_bare_cuda_is_card_zero_and_keeps_its_label(monkeypatch):

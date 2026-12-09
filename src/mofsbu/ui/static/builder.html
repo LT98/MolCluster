@@ -188,6 +188,7 @@ share a coordination sphere.">
                title="1 keeps a laptop responsive. More than one declares a workstation.">
         <span class="muted" id="hwNote" style="align-self:center"></span>
       </div>
+      <div class="muted" id="cpuNote" style="margin-top:6px"></div>
     </fieldset>
 
     <!-- ── which registry ─────────────────────────────────────────────────
@@ -215,7 +216,11 @@ share a coordination sphere.">
       <button id="saveSpec">Save spec JSON</button>
       <button class="primary" id="submit">Submit run</button>
     </div>
+    <div class="muted" style="margin-top:6px">A run is tied to this server: stop the
+      server, or close the window it was started from, and the run stops part-way. The
+      <a href="/runs">run inspector</a> can resume it.</div>
     <div id="submitMsg" class="muted" style="margin-top:8px"></div>
+    <div id="unsent"></div>
     <div id="diagnostics"></div>
 
     <h2 style="margin-top:18px">runs</h2>
@@ -226,7 +231,8 @@ share a coordination sphere.">
 
 <script>
 const $ = s => document.querySelector(s);
-const state = {molecules: [], metals: [], caps: null, current: null, compute: null};
+const state = {molecules: [], metals: [], caps: null, current: null, compute: null,
+               unsent: [], unsentFrom: ''};
 
 async function api(path, opts) {
   const r = await fetch(path, opts);
@@ -288,6 +294,7 @@ function renderCompute(c) {
   $('#device').innerHTML = c.devices.map(d =>
     `<option value="${d.id}" ${d.id === c.device ? 'selected' : ''}>${d.label}</option>`).join('');
   $('#workers').value = c.workers;
+  if (c.max_workers) $('#workers').max = c.max_workers; else $('#workers').removeAttribute('max');
   showHwNote();
   $('#device').onchange = applyCompute;
   $('#workers').onchange = applyCompute;
@@ -310,6 +317,18 @@ function showHwNote() {
       : 'GPU runs apply to ml_go only')
     + ' · ' + (n > 1 ? `workstation: ${n} workers` : 'laptop: one worker')
     + (c.worker_note && n > 1 ? ` (${c.worker_note})` : '');
+  // Which CPUs the workers may use (#103): the affinity mask a Slurm job or taskset gives
+  // this server, not the machine's count, plus whether the server bypasses the queue.
+  const src = {'slurm-allocation': 'its Slurm allocation', affinity: 'its CPU mask',
+               cpu_count: 'the whole machine'}[c.cpu_source] || 'this machine';
+  const over = n > (c.cpus || n);
+  $('#cpuNote').innerHTML =
+    `${c.cpus ?? '?'} CPU(s) usable (${src})`
+    + (c.max_workers ? ` · at most ${c.max_workers} worker(s) on this server` : '')
+    + (over ? ` · <span style="color:var(--warn)">${n} workers on ${c.cpus} CPUs `
+              + `will compete for them</span>` : '')
+    + (c.note ? `<br>${c.inside ? '' : '<span style="color:var(--warn)">'}${c.note}`
+                + `${c.inside ? '' : '</span>'}` : '');
 }
 
 async function applyCompute() {
@@ -476,10 +495,16 @@ $('#addMetal').onclick = () => {
 async function loadLibrary() {
   const {molecules} = await api('/api/library');
   const el = $('#libList');
+  // Reference entries are the shared, tracked set: usable, never deletable from here.
   el.innerHTML = molecules.length ? molecules.map(m => `
-    <li><span><b>${m.name}</b> <span class="mono muted">${m.smiles}</span></span>
+    <li><span><b>${m.name}</b> <span class="mono muted">${m.smiles}</span>
+        ${m.source === 'reference' ? '<span class="muted" title="shared reference '
+          + 'library: changed by editing data/reference/molecule_library.json">· shared</span>'
+          : ''}</span>
         <span><button data-add='${JSON.stringify(m)}'>use</button>
-              <button class="x" data-del="${m.name}">✕</button></span></li>`).join('')
+              ${m.source === 'reference' ? ''
+                : `<button class="x" data-del="${m.name}" title="delete from your library">✕</button>`}
+        </span></li>`).join('')
     : '<li class="muted">empty — save a molecule to build one up</li>';
   el.querySelectorAll('button[data-add]').forEach(b => b.onclick = () => {
     const m = JSON.parse(b.dataset.add);
@@ -487,7 +512,10 @@ async function loadLibrary() {
     $('#molmult').value = m.multiplicity; doPreview();
   });
   el.querySelectorAll('button[data-del]').forEach(b => b.onclick = async () => {
-    await api('/api/library/' + encodeURIComponent(b.dataset.del), {method: 'DELETE'});
+    if (!confirm(`Delete "${b.dataset.del}" from your library?`)) return;
+    try {
+      await api('/api/library/' + encodeURIComponent(b.dataset.del), {method: 'DELETE'});
+    } catch (e) { $('#submitMsg').innerHTML = `<span class="err">${e.message}</span>`; }
     loadLibrary();
   });
 }
@@ -520,7 +548,41 @@ async function loadSpecs() {
     const {spec, name} = await api('/api/specs/' + b.dataset.load);
     applySpec(spec); $('#specName').value = name;
     $('#submitMsg').textContent = `loaded ${name}`;
+    await checkUnsent(spec, name);
   });
+}
+
+// What this page cannot send. The loaded spec and the page's own spec, both normalised
+// by the server, differ exactly in the fields a submit from here would drop or change
+// (routes, a geometry choice, relaxation settings...). Asked once, right after loading,
+// so later edits are not reported as losses.
+async function checkUnsent(spec, name) {
+  state.unsent = []; state.unsentFrom = name;
+  try {
+    const res = await api('/api/spec/unsent', {method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({loaded: spec, page: buildSpec()})});
+    state.unsent = res.fields || [];
+  } catch (e) { state.unsent = []; }
+  renderUnsent();
+}
+
+function renderUnsent() {
+  const el = $('#unsent');
+  if (!state.unsent.length) { el.innerHTML = ''; return; }
+  const short = v => { const t = JSON.stringify(v); return t.length > 70 ? t.slice(0, 67) + '…' : t; };
+  el.innerHTML = `<div class="notice"><b style="color:var(--bad)">${mofsbuChrome.esc(state.unsentFrom)}
+    has settings this page cannot send</b><br>Saving or submitting from here uses the
+    page's value instead. To run the spec as written, use <code>scripts/run_spec.py</code>.`
+    + state.unsent.map(f => `<div class="mono" style="margin-top:4px">${mofsbuChrome.esc(f.field)}:
+        ${mofsbuChrome.esc(short(f.loaded))} → <b>${mofsbuChrome.esc(short(f.page))}</b></div>`).join('')
+    + '</div>';
+}
+
+function confirmUnsent(action) {
+  if (!state.unsent.length) return true;
+  return confirm(`${state.unsentFrom} has settings this page cannot send `
+    + `(${state.unsent.map(f => f.field).join(', ')}). ${action} without them?`);
 }
 
 function applySpec(spec) {
@@ -657,6 +719,7 @@ function buildSpec() {
 }
 
 $('#saveSpec').onclick = async () => {
+  if (!confirmUnsent('Save')) return;
   try {
     const res = await api('/api/spec', {method: 'POST',
       headers: {'Content-Type': 'application/json'},
@@ -667,6 +730,7 @@ $('#saveSpec').onclick = async () => {
 };
 
 $('#submit').onclick = async () => {
+  if (!confirmUnsent('Submit')) return;
   $('#submitMsg').textContent = 'submitting…';
   try {
     // The device travels WITH the submission, so the run row records the hardware it was

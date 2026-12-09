@@ -360,8 +360,9 @@ def test_parallelism_is_opt_in(monkeypatch):
 
     monkeypatch.delenv("MOFSBU_WORKERS")
     monkeypatch.setenv("MOFSBU_PROFILE", "workstation")
+    monkeypatch.delenv("SLURM_JOB_ID", raising=False)
     assert config.machine_profile() == config.WORKSTATION
-    assert config.max_workers() == max(1, (os.cpu_count() or 2) - 1)
+    assert config.max_workers() == max(1, config.usable_cpus()[0] - 1)
 
 
 def test_a_run_on_an_undeclared_machine_stays_in_process(reg, monkeypatch):

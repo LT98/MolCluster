@@ -62,7 +62,11 @@ with the code.
 
 ## Side panels
 
-**Library** (`GET`/`POST /api/library`) — save molecules you reuse.
+**Library** (`GET`/`POST /api/library`) — save molecules you reuse. Two files read as one
+list: the shared **reference** library (`data/reference/molecule_library.json`, tracked,
+marked "shared" and never deletable from the page) and your **personal** one
+(`<data root>/molecule_library.json`), which is where saves and deletes go. A personal entry
+with a reference entry's name shadows it. A delete asks first.
 **Spec files** (`GET /api/specs`, `GET /api/specs/{source}/{name}`, `POST /api/spec`) —
 write, list and reload named specs from `spec_dir`, so a run is reproducible from a file.
 
@@ -70,13 +74,27 @@ write, list and reload named specs from `spec_dir`, so a run is reproducible fro
 
 - `GET`/`POST /api/compute` — enumerate the devices that exist here and **declare** which
   one this server uses, or "All N GPUs" (`cuda:0,cuda:1`: one relax worker per card). Never
-  chosen for you.
+  chosen for you. Under the worker count the page says how many CPUs the server may use and
+  why — its Slurm allocation, its CPU mask, or the whole machine — warns in amber when the
+  count exceeds them, and says when the server runs outside this machine's Slurm queue. A
+  server started with `MOFSBU_MAX_WORKERS` refuses a count above it, and the field's `max`
+  shows it.
 - `GET`/`POST /api/databases`, `POST /api/database/select` — create a registry, list them,
   and switch the *whole app* to one. The viewer follows the switch, because every endpoint
   asks `ActiveDatabase` where the registry is at request time rather than capturing it at
   start-up.
 
+## Loading a spec the page cannot fully represent
+
+The page posts a subset of the spec. When a spec file is loaded, the page asks
+`POST /api/spec/unsent` which of its fields the page's own spec would not carry — routes, a
+geometry choice, `relax_fmax`/`relax_steps`, `relax_dtype`, `max_denticity`,
+`solvation_media`, a seed — and lists each as `loaded → page value`. Saving or submitting
+then asks for confirmation. Run such a spec as written with `scripts/run_spec.py`.
+
 ## Submitting
 
 `POST /api/runs` queues the run. From there the Run inspector owns it — including
-`cancel` and `resume`.
+`cancel` and `resume`. The run executes inside this server: stopping the server, or closing
+the window it was started from, stops the run part-way, and the page says so beside the
+button.

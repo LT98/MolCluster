@@ -224,12 +224,16 @@ def sweep_stale_runs(db_path: Path, store_root: Path) -> list[dict]:
 
 
 def create_app(db_path: Path, store_root: Path,
-               active: "ActiveDatabase | None" = None) -> FastAPI:
+               active: "ActiveDatabase | None" = None, *,
+               token: str | None = None, cookie: str = "mofsbu_token") -> FastAPI:
     """Build the viewer app.  No server is started; tests use ``TestClient``.
 
     `active` is the switchable registry reference shared with the builder.  It defaults
     to a fresh one wrapping `db_path`, so the two-argument call every test and script
     already makes keeps working and simply cannot switch.
+
+    `token`, when given, gates every request on it (`ui.access`); the launcher passes
+    one, so a server on a shared machine answers only its own user.
 
     An absent registry is created here, empty, rather than left to 503 every read: every
     launch path goes through this function, and a fresh checkout has no `data/` at all.
@@ -249,6 +253,10 @@ def create_app(db_path: Path, store_root: Path,
         description="Read-only browser over the mofsbu structure registry (M3.5).",
         version="0.1",
     )
+    if token:
+        from mofsbu.ui.access import install
+
+        install(app, token, cookie)
     # The builder writes specs, library entries and run/task rows.  It is mounted here for
     # convenience but shares nothing with the read-only registry connections above: see
     # ui/builder.py for why that boundary is kept.

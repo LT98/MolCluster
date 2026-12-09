@@ -16,6 +16,14 @@ for development, `--log-level` (defaults to `warning` so an open run does not bu
 console). `launch/mofsbu.sh`, `launch/mofsbu.bat` and
 `launch/install-desktop-entry.sh` wrap this for a double-click start.
 
+**The access token.** On a shared machine `127.0.0.1` is reachable from every account, and
+the builder writes, so the server answers only to whoever holds its user's token
+(`~/.config/mofsbu/ui-token`, `0600`). The start-up banner prints each page's URL with
+`?token=…`; opening one sets a cookie for that port and drops the token from the address bar.
+Without it a page gets a 403 that says where the token is. `X-Mofsbu-Token` is the header for
+scripts; `--no-token` turns the gate off for development. Each user runs their own server on
+their own port: a server is one person's, with one active database and one device declaration.
+
 **Finding it later.** On Linux the server names itself `mofsbu-ui:<port>` (and a run's processes
 `mofsbu-run:<id>`, `mofsbu-build:<id>`, `mofsbu-relax:<id>`), so a system monitor shows those rather
 than `python`. That matters when an SSH session drops and a viewer started in it keeps running on its

@@ -62,21 +62,56 @@ def machine_profile() -> str:
     return WORKSTATION if value == WORKSTATION else LAPTOP
 
 
+def usable_cpus() -> tuple[int, str]:
+    """The logical CPUs this process may run on, and what decided the number (#103).
+
+    The affinity mask is what a Slurm allocation, a cgroup cpuset or `taskset` narrows;
+    `os.cpu_count()` is the whole machine whatever the mask says.  The source is one of
+    `slurm-allocation`, `affinity` (a mask narrower than the machine) or `cpu_count`.
+    """
+    total = os.cpu_count() or 1
+    try:
+        n = len(os.sched_getaffinity(0)) or total
+    except (AttributeError, OSError):                  # not Linux
+        return total, "cpu_count"
+    if os.environ.get("SLURM_JOB_ID"):
+        return n, "slurm-allocation"
+    return n, ("affinity" if n < total else "cpu_count")
+
+
+def worker_ceiling() -> int | None:
+    """`MOFSBU_MAX_WORKERS`: the most workers this server may be declared to use.
+
+    Set by whoever starts the server (a launcher, a Slurm job), so a count typed on the
+    builder page cannot exceed what that person was given.  Unset = no ceiling.
+    """
+    raw = os.environ.get("MOFSBU_MAX_WORKERS", "").strip()
+    if not raw:
+        return None
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        raise ValueError(f"MOFSBU_MAX_WORKERS must be a whole number, got {raw!r}") from None
+
+
 def max_workers() -> int:
     """How many workers may run.  1 unless explicitly raised.
 
-    `MOFSBU_WORKERS` overrides everything (including on the laptop, if you mean it).
-    Otherwise a declared workstation uses cpu_count - 1, leaving a core for the machine
-    to stay responsive; anything else uses 1.
+    `MOFSBU_WORKERS` overrides the profile (including on the laptop, if you mean it).
+    Otherwise a declared workstation uses the usable CPUs less one, leaving a core for the
+    machine to stay responsive, or all of them inside a Slurm allocation; anything else
+    uses 1.  Either way the result never exceeds `MOFSBU_MAX_WORKERS`.
     """
+    ceiling = worker_ceiling() or sys.maxsize
     explicit = os.environ.get("MOFSBU_WORKERS")
     if explicit:
         try:
-            return max(1, int(explicit))
+            return min(ceiling, max(1, int(explicit)))
         except ValueError:
             pass
     if machine_profile() == WORKSTATION:
-        return max(1, (os.cpu_count() or 2) - 1)
+        n, source = usable_cpus()
+        return min(ceiling, max(1, n if source == "slurm-allocation" else n - 1))
     return 1
 
 
@@ -193,13 +228,25 @@ def pin_env(device: str, label: str | None = None) -> dict[str, str]:
     card it can see (#70), so this is how DFT is kept on one.  `MOFSBU_DEVICE_LABEL` is the
     device as declared (`label`, default `device`), which a method row records
     (`device_label`), so pinning never changes which method row a result belongs to.
+
+    Under a parent mask (`CUDA_VISIBLE_DEVICES=1`, from a launcher or a Slurm GPU
+    allocation) `cuda:N` is the parent's Nth visible card, and the child is pinned to that
+    card, never to the machine's card N.
     """
     card = re.fullmatch(r"cuda(?::(\d+))?", device)
     if card is None:
         return {}
     index = card.group(1) or "0"
+    visible = [c.strip() for c in os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")
+               if c.strip()]
+    if visible:
+        if int(index) >= len(visible):
+            raise ValueError(f"{device} is not visible here: this process sees "
+                             f"CUDA_VISIBLE_DEVICES={','.join(visible)}")
+        index = visible[int(index)]
+    physical = f"cuda:{index}" if index.isdigit() else index      # a GPU UUID stays as is
     return {"CUDA_VISIBLE_DEVICES": index, "MOFSBU_DEVICE": "cuda:0",
-            "MOFSBU_DEVICE_PHYSICAL": f"cuda:{index}",
+            "MOFSBU_DEVICE_PHYSICAL": physical,
             "MOFSBU_DEVICE_LABEL": label or device}
 
 

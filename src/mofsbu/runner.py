@@ -33,7 +33,7 @@ from rdkit import Chem
 
 from mofsbu.config import (
     compute_devices, device_note, max_workers, parallel_enabled, physical_device, pin_env,
-    relax_workers,
+    relax_workers, usable_cpus,
 )
 from mofsbu.energy.backends import combined_multiplicity, spin_class_multiplicity
 from mofsbu.geometry.embed import embed_molecule, embed_with_report, to_xyz
@@ -2184,7 +2184,7 @@ def finalise_env(n_workers: int) -> dict[str, str]:
     from `OMP_NUM_THREADS` or one thread per core, beside tblite's OpenMP pool (measured: 63
     threads per worker at a share of 32, 159 with nothing set).
     """
-    threads = max(1, (os.cpu_count() or 1) // max(1, n_workers))
+    threads = max(1, usable_cpus()[0] // max(1, n_workers))     # the allowed CPUs (#103)
     return {"CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": str(threads),
             "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
 

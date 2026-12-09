@@ -28,10 +28,13 @@ prevent.
 from __future__ import annotations
 
 import os
+import shutil
 import threading
 from pathlib import Path
 
-from mofsbu.config import compute_devices, machine_profile, max_workers
+from mofsbu.config import (
+    compute_devices, machine_profile, max_workers, usable_cpus, worker_ceiling,
+)
 
 
 class ActiveDatabase:
@@ -117,6 +120,25 @@ def available_devices() -> list[dict[str, object]]:
     return devices
 
 
+def queue_state() -> dict[str, object]:
+    """Whether this server runs inside a Slurm job, outside one, or where there is no queue.
+
+    Outside the queue on a machine that has one, the workers take cores Slurm has handed
+    to queued jobs and Slurm cannot see them (#103), so the page says so.  Read from the
+    environment and PATH only: no call to the queue, so it costs nothing per request.
+    """
+    job = os.environ.get("SLURM_JOB_ID")
+    if job:
+        return {"queue": "slurm", "inside": True, "job_id": job,
+                "note": f"inside Slurm job {job}: workers are confined to its CPUs"}
+    if shutil.which("sbatch"):
+        return {"queue": "slurm", "inside": False, "job_id": None,
+                "note": ("this server runs outside the Slurm queue on this machine: its "
+                         "workers share cores with queued jobs, and Slurm cannot see them. "
+                         "Start it as a Slurm job, or keep the worker count low")}
+    return {"queue": None, "inside": False, "job_id": None, "note": ""}
+
+
 def compute_state() -> dict[str, object]:
     """What is declared right now, and what could be declared instead.
 
@@ -125,9 +147,15 @@ def compute_state() -> dict[str, object]:
     worker count on its own tells you: on a GPU, one of those workers feeds the card and
     the rest build, and a person who sees only "8 workers" cannot tell whether the two
     halves of a run are running at the same time.
+
+    `cpus`/`cpu_source` are the CPUs this process may use (`config.usable_cpus`), and
+    `max_workers` the ceiling its launcher set, if any.
     """
     from mofsbu.runner import plan_workers
 
+    cpus, cpu_source = usable_cpus()
+    hardware = {"cpu_count": os.cpu_count() or 1, "cpus": cpus, "cpu_source": cpu_source,
+                "max_workers": worker_ceiling(), **queue_state()}
     try:
         declared = ",".join(compute_devices())
     except ValueError as exc:
@@ -136,7 +164,7 @@ def compute_state() -> dict[str, object]:
                 "profile": machine_profile(), "workers": max_workers(),
                 "build_workers": max_workers(), "relax_workers": 0,
                 "worker_note": "device declaration is malformed",
-                "cpu_count": os.cpu_count() or 1}
+                "oversubscribed": max_workers() > cpus, **hardware}
     pool = plan_workers()
     return {
         "devices": available_devices(),
@@ -147,7 +175,8 @@ def compute_state() -> dict[str, object]:
         "build_workers": pool.build,
         "relax_workers": pool.relax,
         "worker_note": pool.describe(),
-        "cpu_count": os.cpu_count() or 1,
+        "oversubscribed": pool.total > cpus,
+        **hardware,
     }
 
 
@@ -175,6 +204,11 @@ def declare_compute(device: str | None = None, workers: int | None = None) -> di
             raise
     if workers is not None:
         n = max(1, int(workers))
+        ceiling = worker_ceiling()
+        if ceiling is not None and n > ceiling:
+            raise ValueError(f"this server allows at most {ceiling} worker(s) "
+                             f"(MOFSBU_MAX_WORKERS, set where it was started); "
+                             f"asked for {n}")
         os.environ["MOFSBU_WORKERS"] = str(n)
         # The profile is what `parallel_enabled()` and the CLI report, so keep the two
         # from disagreeing: asking for more than one worker IS declaring a workstation.

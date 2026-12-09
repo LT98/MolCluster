@@ -310,6 +310,39 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
+- *(rev 80)* **A GUI server one of several users can run on the workstation (part of #103, #109, PR #TBD).**
+  The workstation is getting a second user who works only in the GUI, and five things
+  assumed one user. (1) Workers were sized from `os.cpu_count()`, so a server in a Slurm job
+  or under `taskset` still planned 127 workers and divided OpenMP threads over 128 CPUs.
+  `config.usable_cpus()` reads the affinity mask instead and names its source
+  (`slurm-allocation`, `affinity`, `cpu_count`); `max_workers` and `finalise_env` use it, so
+  the per-worker thread limits #106 sets at spawn now divide the CPUs actually allowed.
+  Measured: under `taskset -c 0-15,64-79`, 32 CPUs and 31 workers; in `srun -c 8`, 8 and 8.
+  `MOFSBU_MAX_WORKERS` is a ceiling the launcher sets, enforced on `/api/compute` and on
+  submit; the page shows the usable CPUs, warns above them, and says when the server runs
+  outside the machine's Slurm queue. Still open in #103: the run record does not store where
+  the count came from, and there is no submit-through-`sbatch` option. (2) The builder's
+  library wrote into the tracked `data/reference/molecule_library.json`; saves and deletes
+  now go to `<data root>/molecule_library.json`, the reference file is read-only from the
+  page, and a delete asks first. (3) `127.0.0.1` is reachable from every account, and the
+  builder writes (queues runs, switches the whole app's database), so the launcher now
+  gates every request on a per-user token (`ui/access.py`, `~/.config/mofsbu/ui-token`,
+  0600): printed once in the URL, then a per-port cookie; `X-Mofsbu-Token` for scripts;
+  `--no-token` for development. `create_app` without a token is unchanged, so tests and
+  scripts are not affected. (4) The page now says a run is tied to its server, and the
+  degree note no longer says `join` is missing. (5) A loaded spec is compared, through
+  `BuildSpec`, with what the page would send (`POST /api/spec/unsent`), and the fields it
+  would drop are listed before a save or submit. Building it turned up more than routes:
+  the four salt-study specs lose their `geometries` choice when resubmitted from the page,
+  the M6/S5 specs lose `relax_fmax`/`relax_steps`, and #108's `relax_dtype` has no control.
+  Also found: a `MOFSBU_DEVICE` exported in a shell profile (`cuda:0,cuda:1` here) reaches
+  any server started from that shell, so a launcher that restricts a user to one card must
+  pass `--device` explicitly. And #109, fixed here: `pin_env` wrote a relax worker's logical
+  card index straight into its `CUDA_VISIBLE_DEVICES`, so under a parent mask (a launcher's
+  `CUDA_VISIBLE_DEVICES=1`, a Slurm GPU allocation, `mcgate`'s own test environment) the
+  worker ran on the machine's card 0 and recorded it. It now maps the index through the
+  parent's mask and refuses a card outside it; the method row's device label is unchanged.
+
 - *(rev 79)* **Single-precision relaxation, opt-in (D33, PR #108).** Relaxations are 94% of a run's wall
   time, and one relax process per card already keeps the card 88% busy (a second adds 4%),
   so the lever is the cost per relaxation. MACE ran in double precision, which these cards do
