@@ -97,6 +97,7 @@ charge, spin — travels with it in a `methods` row.
 | `registry/recover.py` | B28: links geometries stored before D30 to their graph — match by bonds, relaxations inherit, pulled-back starts only in the stored numbering; coordinates untouched, mis-keyed site states dropped. Run by `scripts/recover_atom_links.py`, dry run by default | ✅ |
 | `naming.py` | Labels are **derived from retrieved rows**, never an input to retrieval | ✅ |
 | `ui/` | Read-only viewer + spec builder + run inspector (FastAPI + 3Dmol.js) | ✅ |
+| `slurm.py` | A run executed as a Slurm job (D34): partitions, node load and GRES, job state (cached), `sbatch` with the run's compute snapshot as the job environment, `scancel`. Every queue call goes through `_run` with a timeout | ✅ |
 | `ui/access.py` | The per-user access token: the launcher gates every request on it, because `127.0.0.1` is reachable from every account and the builder writes. `create_app` without a token is ungated (tests, scripts) | ✅ |
 | `ui/static/chrome.{js,css}` | The four pages' shared tab strip and registry picker. `MOFSBU_PAGES` is the one list of pages; a new page is an entry there and a route | ✅ |
 | `ui/static/routes.js` | How to read a provenance edge, shared by the registry panel and the energy graph: what to call a species, when two edges are one chemistry, how a dE carries its caveat. Pure functions; each page lays them out for the width it has | ✅ |

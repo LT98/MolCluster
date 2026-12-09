@@ -310,6 +310,37 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
+- *(rev 81)* **Hardware and scheduling by hand from the page: per-run settings, a run
+  queue, and Slurm jobs (D34, part of #103, #110, PR #TBD).** A GUI-only user could pick a
+  device and a worker count, nothing else, and nothing could be scheduled: a submit started
+  at once, two submits shared cards and cores, and a change on the page reached runs already
+  going (the declaration was process-wide, and a respawned relax worker re-read it). Built:
+  (1) the builder's hardware panel gains the four settings that were environment-only
+  (relax-only workers, free-RAM and free-GPU-memory floors, relax recycling), checked whole
+  before any is applied, and lists every card with its memory, load and processes from
+  `nvidia-smi`, for choosing by hand; (2) a run stores the declaration it was submitted with
+  (`runs.compute_json`) and executes under it, the executing run owning the compute
+  environment keys while a page change is held for the next run; (3) a server executes one
+  run at a time, first come first served, a waiting run `queued` under the server's
+  `host:pid` (`runs.executor_json`); (4) a run can be submitted as a Slurm job (partition,
+  CPUs, memory, time limit), preselected where a queue exists, executed by
+  `scripts/run_spec.py --execute-run ID` with the snapshot as its environment, named
+  `mofsbu-run:ID` in `squeue`/`sq`. `run_liveness` judges a queued run by its owner — a live
+  server pid or a job still in `squeue` — so waiting, however long, is never swept as
+  stale; an owner that is gone makes it `interrupted`, never restarted on its own. Cancel
+  takes a queued run out of its queue (`scancel` for a job). Measured on the workstation: a
+  14-task construct run submitted from the API to the `debug` partition with 2 CPUs ran as
+  job 80, sized its workers from the allocation (`cpus=2 (slurm-allocation)`), and closed
+  `done`; two server runs queued as executing and `queued #1`, and cancelling both closed
+  the queued one at once and stopped the running one cooperatively. Found while building
+  it: #110, `relabel_all` updating rows while its SELECT was still open, so a commit from
+  another connection failed it with `database is locked` and rolled back the run's
+  `finish_run` (an intermittent failure of a resume test); it now reads first and writes in
+  one `executemany`, and executors close a run out in a write of its own. Also: Slurm does
+  not schedule the cards on this node (no GRES), so a Slurm run's card is exported and not
+  enforced, which the page states; the earlier advice to start the GUI server itself as a
+  Slurm job is superseded — the server can stay light and send runs as jobs.
+
 - *(rev 80)* **A GUI server one of several users can run on the workstation (part of #103, #109, PR #TBD).**
   The workstation is getting a second user who works only in the GUI, and five things
   assumed one user. (1) Workers were sized from `os.cpu_count()`, so a server in a Slurm job

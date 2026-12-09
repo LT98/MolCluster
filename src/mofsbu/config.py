@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -56,9 +57,20 @@ LAPTOP = "laptop"
 WORKSTATION = "workstation"
 
 
-def machine_profile() -> str:
+#: The declarations a run carries with it (D34): stored on the run, applied while it executes.
+COMPUTE_KEYS = ("MOFSBU_DEVICE", "MOFSBU_WORKERS", "MOFSBU_PROFILE", "MOFSBU_RELAX_WORKERS",
+                "MOFSBU_MIN_FREE_RAM_GIB", "MOFSBU_MIN_FREE_VRAM_GIB",
+                "MOFSBU_RELAX_MAX_TASKS")
+
+
+def _env(env: Mapping[str, str] | None) -> Mapping[str, str]:
+    """The environment a reader answers from: this process's, or a declaration to judge."""
+    return os.environ if env is None else env
+
+
+def machine_profile(env: Mapping[str, str] | None = None) -> str:
     """`MOFSBU_PROFILE` = laptop | workstation.  Defaults to laptop."""
-    value = os.environ.get("MOFSBU_PROFILE", LAPTOP).strip().lower()
+    value = _env(env).get("MOFSBU_PROFILE", LAPTOP).strip().lower()
     return WORKSTATION if value == WORKSTATION else LAPTOP
 
 
@@ -79,13 +91,13 @@ def usable_cpus() -> tuple[int, str]:
     return n, ("affinity" if n < total else "cpu_count")
 
 
-def worker_ceiling() -> int | None:
+def worker_ceiling(env: Mapping[str, str] | None = None) -> int | None:
     """`MOFSBU_MAX_WORKERS`: the most workers this server may be declared to use.
 
     Set by whoever starts the server (a launcher, a Slurm job), so a count typed on the
     builder page cannot exceed what that person was given.  Unset = no ceiling.
     """
-    raw = os.environ.get("MOFSBU_MAX_WORKERS", "").strip()
+    raw = _env(env).get("MOFSBU_MAX_WORKERS", "").strip()
     if not raw:
         return None
     try:
@@ -94,7 +106,7 @@ def worker_ceiling() -> int | None:
         raise ValueError(f"MOFSBU_MAX_WORKERS must be a whole number, got {raw!r}") from None
 
 
-def max_workers() -> int:
+def max_workers(env: Mapping[str, str] | None = None) -> int:
     """How many workers may run.  1 unless explicitly raised.
 
     `MOFSBU_WORKERS` overrides the profile (including on the laptop, if you mean it).
@@ -102,36 +114,36 @@ def max_workers() -> int:
     machine to stay responsive, or all of them inside a Slurm allocation; anything else
     uses 1.  Either way the result never exceeds `MOFSBU_MAX_WORKERS`.
     """
-    ceiling = worker_ceiling() or sys.maxsize
-    explicit = os.environ.get("MOFSBU_WORKERS")
+    ceiling = worker_ceiling(env) or sys.maxsize
+    explicit = _env(env).get("MOFSBU_WORKERS")
     if explicit:
         try:
             return min(ceiling, max(1, int(explicit)))
         except ValueError:
             pass
-    if machine_profile() == WORKSTATION:
+    if machine_profile(env) == WORKSTATION:
         n, source = usable_cpus()
         return min(ceiling, max(1, n if source == "slurm-allocation" else n - 1))
     return 1
 
 
-def parallel_enabled() -> bool:
+def parallel_enabled(env: Mapping[str, str] | None = None) -> bool:
     """True only when more than one worker is permitted.
 
     When False the runner executes in-process: no subprocesses, no process pool, nothing
     that can leave orphans behind if a laptop is closed mid-build.
     """
-    return max_workers() > 1
+    return max_workers(env) > 1
 
 
-def relax_max_tasks() -> int | None:
+def relax_max_tasks(env: Mapping[str, str] | None = None) -> int | None:
     """How many tasks a relax worker runs before it hands over to a fresh process (#104).
 
     `MOFSBU_RELAX_MAX_TASKS`; unset or 0 = no limit.  Declared, never detected: a recycle
     bounds whatever a long-lived worker accumulates, at the cost of one model load per
     restart.  The supervisor restarts the worker on the same card.
     """
-    raw = os.environ.get("MOFSBU_RELAX_MAX_TASKS", "").strip()
+    raw = _env(env).get("MOFSBU_RELAX_MAX_TASKS", "").strip()
     if not raw:
         return None
     try:
@@ -141,7 +153,7 @@ def relax_max_tasks() -> int | None:
     return n if n > 0 else None
 
 
-def relax_workers() -> int:
+def relax_workers(env: Mapping[str, str] | None = None) -> int:
     """How many of the declared workers drain the RELAX queue, and only that queue.
 
     0 means no split: every worker claims any task, which is the right shape when
@@ -159,14 +171,14 @@ def relax_workers() -> int:
     `MOFSBU_RELAX_WORKERS` overrides, including back to 0 (share one pool).  Declared, never
     detected — the devices it keys off are themselves declared.
     """
-    explicit = os.environ.get("MOFSBU_RELAX_WORKERS")
+    explicit = _env(env).get("MOFSBU_RELAX_WORKERS")
     if explicit:
         try:
             return max(0, int(explicit))
         except ValueError:
             pass
     try:
-        devices = compute_devices()
+        devices = compute_devices(env)
         return 0 if devices == [CPU] else len(devices)
     except ValueError:
         # A malformed MOFSBU_DEVICE is reported where it is set, not here; until then
@@ -188,7 +200,7 @@ _DEVICE = re.compile(r"cpu|mps|(?:cuda|xpu)(?::\d+)?")
 _CARD = re.compile(r"cuda:\d+")
 
 
-def compute_devices() -> list[str]:
+def compute_devices(env: Mapping[str, str] | None = None) -> list[str]:
     """`MOFSBU_DEVICE` = cpu | cuda | cuda:N | mps | xpu, or a pool of cards `cuda:0,cuda:1`.
 
     Defaults to cpu.  Returned verbatim after a shape check so a typo fails here with the
@@ -196,7 +208,7 @@ def compute_devices() -> list[str]:
     A pool lists distinct indexed CUDA cards only: one process uses one card, and the
     runner gives each relax worker its own (`runner.worker_env`).
     """
-    value = (os.environ.get("MOFSBU_DEVICE") or CPU).strip().lower()
+    value = (_env(env).get("MOFSBU_DEVICE") or CPU).strip().lower()
     parts = [p.strip() for p in value.split(",")]
     if len(parts) == 1 and _DEVICE.fullmatch(parts[0]):
         return parts
@@ -302,8 +314,8 @@ def device_note() -> str:
 # (`headroom.shortfall`, asked before every claim).  Unset or 0: nothing is checked.
 
 
-def _floor_gib(var: str) -> float:
-    value = os.environ.get(var, "").strip()
+def _floor_gib(var: str, env: Mapping[str, str] | None = None) -> float:
+    value = _env(env).get(var, "").strip()
     if not value:
         return 0.0
     try:
@@ -315,15 +327,15 @@ def _floor_gib(var: str) -> float:
     return floor
 
 
-def min_free_ram_gib() -> float:
+def min_free_ram_gib(env: Mapping[str, str] | None = None) -> float:
     """`MOFSBU_MIN_FREE_RAM_GIB`: claim nothing while less system RAM than this is free."""
-    return _floor_gib("MOFSBU_MIN_FREE_RAM_GIB")
+    return _floor_gib("MOFSBU_MIN_FREE_RAM_GIB", env)
 
 
-def min_free_vram_gib() -> float:
+def min_free_vram_gib(env: Mapping[str, str] | None = None) -> float:
     """`MOFSBU_MIN_FREE_VRAM_GIB`: a worker feeding `compute_device()` claims nothing while
     less device memory than this is free."""
-    return _floor_gib("MOFSBU_MIN_FREE_VRAM_GIB")
+    return _floor_gib("MOFSBU_MIN_FREE_VRAM_GIB", env)
 
 
 # ── which ML potential serves the ML rung: declared, never guessed ───────────

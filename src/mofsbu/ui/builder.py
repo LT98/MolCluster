@@ -75,6 +75,8 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
     The one exception is deliberate: `submit_run` snapshots the path BEFORE starting its
     thread, so switching databases mid-run cannot redirect a build already in flight.
     """
+    from collections import deque
+
     from mofsbu.ui.active import ActiveDatabase, compute_state
 
     router = APIRouter()
@@ -106,31 +108,177 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
         except (ValueError, TypeError) as exc:
             raise HTTPException(400, str(exc)) from exc
 
-    def _start_execution(run_db: Path, spec: Any, run_id: int) -> None:
-        """Execute a planned run on a background thread — for a new run and a resumed one.
+    # ── who executes a run (D34) ─────────────────────────────────────────────
+    # This server executes one run at a time, first come first served; a run waits as
+    # `queued` under this process's `host:pid`.  The executing run owns the compute
+    # environment for its length (`active.run_owns_environment`).  A Slurm run is handed
+    # to `sbatch` instead and waits as `queued` under its job id.
 
-        `runner.execute_run` is the one place a worker pool is built, so a run started or
-        resumed from the page has the same shape as one started from a shell.  The run is
-        closed out whatever happens, or the page polls a row that says `running` for ever.
-        """
-        from mofsbu.registry import BlobStore, Registry, relabel_all
+    queue: deque[tuple[Path, int, str]] = deque()
+    wake = threading.Condition()
+    dispatcher: dict[str, Any] = {"thread": None, "current": None}
+
+    def queue_ids() -> list[int]:
+        with wake:
+            return [rid for _, rid, _ in queue]
+
+    def in_this_server(run_id: int) -> bool:
+        with wake:
+            return dispatcher["current"] == run_id or any(r == run_id for _, r, _ in queue)
+
+    def _close_out(r2: Any, run_id: int) -> None:
+        """Labels, then the run's ending, each in a write of its own: a failed relabel
+        must not roll back `finish_run` and leave the run `running` (#110)."""
+        from mofsbu.registry import relabel_all
         from mofsbu.registry.jobs import finish_run
-        from mofsbu.runner import execute_run
 
-        def execute() -> None:
-            try:
-                with Registry(run_db, BlobStore(store_path)) as r2:
-                    try:
-                        execute_run(r2, spec, run_id)
-                    finally:
-                        relabel_all(r2)
-                        finish_run(r2, run_id)
-                running.pop(run_id, None)
-            except Exception as exc:                               # noqa: BLE001
-                running[run_id] = f"{type(exc).__name__}: {exc}"
+        try:
+            relabel_all(r2)
+            r2.conn.commit()
+        except Exception as exc:                                   # noqa: BLE001
+            r2.conn.rollback()
+            print(f"mofsbu run {run_id}: labels not refreshed ({type(exc).__name__}: {exc})")
+        finish_run(r2, run_id)
+        r2.conn.commit()
+
+    def _execute(run_db: Path, run_id: int, how: str) -> None:
+        """Take one queued run: apply its stored compute, execute it, close it out."""
+        from mofsbu.registry import BlobStore, Registry
+        from mofsbu.registry.jobs import (
+            CANCELLING, finalise_cancel, run_compute, start_queued,
+        )
+        from mofsbu.ui.active import compute_snapshot, run_owns_environment
 
         running[run_id] = "running"
-        threading.Thread(target=execute, daemon=True, name=f"mofsbu-run-{run_id}").start()
+        try:
+            with Registry(run_db, BlobStore(store_path)) as r2:
+                row = r2.conn.execute("SELECT status, spec_json FROM runs WHERE id=?",
+                                      (run_id,)).fetchone()
+                if row is None:
+                    running.pop(run_id, None)
+                    return
+                if not start_queued(r2, run_id):
+                    # Stopped while it waited: nothing ran, so it closes out here.
+                    if row["status"] == CANCELLING:
+                        finalise_cancel(r2, run_id)
+                    running.pop(run_id, None)
+                    return
+                spec = BuildSpec.from_json(row["spec_json"])
+                compute = run_compute(r2, run_id)
+                if compute is None:
+                    compute = compute_snapshot()
+                try:
+                    with run_owns_environment(compute):
+                        if how == "replay":
+                            from mofsbu.runner import work
+
+                            work(r2, spec, run_id)
+                        else:
+                            from mofsbu.runner import execute_run
+
+                            execute_run(r2, spec, run_id)
+                finally:
+                    _close_out(r2, run_id)
+            running.pop(run_id, None)
+        except Exception as exc:                                   # noqa: BLE001
+            running[run_id] = f"{type(exc).__name__}: {exc}"
+
+    def _dispatch() -> None:
+        while True:
+            with wake:
+                while not queue:
+                    wake.wait()
+                run_db, run_id, how = queue.popleft()
+                dispatcher["current"] = run_id
+            try:
+                _execute(run_db, run_id, how)
+            finally:
+                with wake:
+                    dispatcher["current"] = None
+
+    def _enqueue(reg: Any, run_db: Path, run_id: int, compute: dict[str, str],
+                 how: str = "run") -> int:
+        """Queue a planned run in this server; return how many runs are ahead of it."""
+        from mofsbu.registry.jobs import queue_run, record_compute, worker_id
+
+        record_compute(reg, run_id, compute)
+        queue_run(reg, run_id, {"kind": "server", "owner": worker_id()})
+        with wake:
+            ahead = len(queue) + (1 if dispatcher["current"] is not None else 0)
+            queue.append((run_db, run_id, how))
+            thread = dispatcher["thread"]
+            if thread is None or not thread.is_alive():
+                thread = threading.Thread(target=_dispatch, daemon=True,
+                                          name="mofsbu-run-queue")
+                dispatcher["thread"] = thread
+                thread.start()
+            wake.notify()
+        running[run_id] = "queued"
+        return ahead
+
+    def _dequeue(run_id: int) -> bool:
+        with wake:
+            for item in list(queue):
+                if item[1] == run_id:
+                    queue.remove(item)
+                    return True
+        return False
+
+    def _slurm_request(options: dict, compute: dict[str, str]) -> Any:
+        """The job a run asks for, checked against what this server was given."""
+        from mofsbu.config import compute_devices, max_workers, worker_ceiling
+        from mofsbu.slurm import JobRequest
+
+        workers = max_workers(compute)
+        cpus = int(options.get("cpus") or workers)
+        ceiling = worker_ceiling()
+        if ceiling is not None and cpus > ceiling:
+            raise HTTPException(400, f"this server allows at most {ceiling} CPU(s) "
+                                     f"(MOFSBU_MAX_WORKERS); asked for {cpus}")
+        if workers > cpus:
+            raise HTTPException(400, f"{workers} workers would share {cpus} CPU(s); ask "
+                                     f"for at least {workers} CPUs or fewer workers")
+        devices = compute_devices(compute)
+        gpus = 0 if devices == ["cpu"] else len(devices)
+        mem = options.get("mem_gb")
+        return JobRequest(partition=(options.get("partition") or None), cpus=cpus,
+                          mem_gb=float(mem) if mem not in (None, "") else None,
+                          time=(str(options.get("time")).strip() or None)
+                          if options.get("time") else None,
+                          gpus=gpus)
+
+    def _submit_slurm(reg: Any, run_db: Path, run_id: int, compute: dict[str, str],
+                      options: dict) -> dict[str, Any]:
+        """Hand a planned run to Slurm.  A refusal closes the run as cancelled (resumable)."""
+        from mofsbu import slurm
+        from mofsbu.registry.jobs import finalise_cancel, queue_run, record_compute
+
+        req = _slurm_request(options, compute)
+        record_compute(reg, run_id, compute)
+        try:
+            executor = slurm.submit(run_id, run_db, store_path, compute, req,
+                                    log_dir=run_db.parent / "slurm")
+        except slurm.SlurmError as exc:
+            finalise_cancel(reg, run_id)
+            raise HTTPException(400, f"run {run_id} was planned, but {exc}. It is closed "
+                                     f"as cancelled and can be resumed") from exc
+        queue_run(reg, run_id, executor)
+        return executor
+
+    def _compute_from(payload: dict) -> None:
+        """Apply the compute fields a request carries to the page's declaration."""
+        from mofsbu.ui.active import declare_compute
+
+        extra = {k: payload[k] for k in ("relax_workers", "min_free_ram_gib",
+                                         "min_free_vram_gib", "relax_max_tasks")
+                 if k in payload}
+        device, workers = payload.get("device") or None, payload.get("workers")
+        if device is None and not workers and not extra:
+            return
+        try:
+            declare_compute(device, int(workers) if workers else None, **extra)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @router.get("/builder", response_class=HTMLResponse)
     def builder_page() -> str:
@@ -240,9 +388,12 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
 
         device = payload.get("device")
         workers = payload.get("workers")
+        extra = {k: payload[k] for k in ("relax_workers", "min_free_ram_gib",
+                                         "min_free_vram_gib", "relax_max_tasks")
+                 if k in payload}
         try:
             return declare_compute(device if device else None,
-                                   int(workers) if workers else None)
+                                   int(workers) if workers else None, **extra)
         except (ValueError, TypeError) as exc:
             raise HTTPException(400, str(exc)) from exc
 
@@ -572,35 +723,33 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
 
     @router.post("/api/runs")
     def submit_run(payload: dict = Body(...)) -> JSONResponse:
-        """Plan the run, then execute it on a background thread.
+        """Plan the run, then queue it here or hand it to Slurm (D34).
 
         Returns as soon as the tasks exist, so the page never waits on the work.  Progress
         is read back from the task table, which is where it lives.
 
-        The optional `device` field is the page's half of ground rule 9.  The value is
-        applied to this process (`compute_device()` reads the environment at execution
-        time, and the work happens on a thread here) AND written to the run row, so a
-        stored run still says which hardware produced it.  A page that only applied it
-        would leave every result unattributable.
+        The compute fields (`device`, `workers`, `relax_workers`, `min_free_ram_gib`,
+        `min_free_vram_gib`, `relax_max_tasks`) are declared first, and the resulting
+        declaration is stored on the run (`compute_json`) and applied while it executes —
+        ground rule 9's record, and the reason a later change on the page cannot reach it.
 
-        The work is handed to `runner.execute_run`, which is the one place a worker pool
-        is built — so the count declared right above the submit button reaches the work
-        and not only the run row, and a run started from the page has the same shape as
-        the same spec started from a shell.
+        `executor`: "server" (default) queues the run in this server, which executes one
+        run at a time through `runner.execute_run`; "slurm" submits it as a job with the
+        `slurm` options (`partition`, `cpus`, `mem_gb`, `time`).
         """
         from mofsbu.registry import BlobStore, Registry
         from mofsbu.runner import plan, plan_workers
+        from mofsbu.ui.active import compute_snapshot, declared_environ
 
         spec = _parse(payload.get("spec") or {})
-        device = payload.get("device") or None
-        workers = payload.get("workers")
-        if device is not None or workers is not None:
-            from mofsbu.ui.active import declare_compute
-
-            try:
-                declare_compute(device, int(workers) if workers else None)
-            except (ValueError, TypeError) as exc:
-                raise HTTPException(400, str(exc)) from exc
+        executor_kind = (payload.get("executor") or "server").strip().lower()
+        if executor_kind not in ("server", "slurm"):
+            raise HTTPException(400, f"executor must be 'server' or 'slurm', "
+                                     f"not {executor_kind!r}")
+        _compute_from(payload)
+        compute = compute_snapshot()
+        if executor_kind == "slurm":
+            _slurm_request(payload.get("slurm") or {}, compute)      # refuse before planning
 
         # Snapshot the database BEFORE the thread starts: switching databases while a
         # run is executing must not redirect it into a different file part-way through.
@@ -616,15 +765,29 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
                 raise HTTPException(501, str(exc)) from exc
             except MofsbuError as exc:
                 raise HTTPException(400, str(exc)) from exc
+            # The row's device/workers are the run's own declaration, not whatever this
+            # process's environment holds while another run executes.
+            env = declared_environ()
+            from mofsbu.config import compute_devices, max_workers
 
-        _start_execution(run_db, spec, run_id)
-        from mofsbu.config import compute_device
+            reg.conn.execute("UPDATE runs SET device=?, workers=? WHERE id=?",
+                             (",".join(compute_devices(env)), max_workers(env), run_id))
+            reg.conn.commit()
+            ahead, executor = None, None
+            if executor_kind == "slurm":
+                executor = _submit_slurm(reg, run_db, run_id, compute,
+                                         payload.get("slurm") or {})
+            else:
+                ahead = _enqueue(reg, run_db, run_id, compute)
+                executor = {"kind": "server"}
 
-        pool = plan_workers(relaxes=spec.run_mode != "construct")
+        pool = plan_workers(relaxes=spec.run_mode != "construct", env=env)
         return JSONResponse({"run_id": run_id, "tasks": n_tasks, "digest": spec.digest,
-                             "database": run_db.name, "device": compute_device(),
+                             "database": run_db.name, "device": compute_devices(env)[0],
                              "workers": pool.total, "build_workers": pool.build,
                              "relax_workers": pool.relax, "worker_note": pool.describe(),
+                             "compute": compute, "executor": executor,
+                             "queue_ahead": ahead,
                              "diagnostics": diagnostics}, status_code=202)
 
     def _ro():
@@ -655,6 +818,11 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
             except json.JSONDecodeError:
                 spec = None
             item["diagnostics"] = json.loads(item.pop("diagnostics_json", "[]") or "[]")
+            for key in ("compute", "executor"):
+                raw = item.pop(f"{key}_json", None)
+                item[key] = json.loads(raw) if raw else None
+            waiting = queue_ids()
+            item["queue_position"] = waiting.index(run_id) + 1 if run_id in waiting else None
             item["thread"] = running.get(run_id, "")
             item["liveness"] = _liveness(shim, item)
             diagnostics = get_diagnostics(shim, run_id)
@@ -681,11 +849,33 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
             finalise_cancel, request_cancel, run_liveness, task_counts,
         )
 
+        from mofsbu.registry.jobs import QUEUED, run_executor
+
         with Registry(current(), BlobStore(store_path)) as reg:
             row = reg.conn.execute("SELECT status FROM runs WHERE id=?",
                                    (run_id,)).fetchone()
             if row is None:
                 raise HTTPException(404, f"no run {run_id}")
+            if row["status"] == QUEUED:
+                # Nothing has started: take it out of the queue it waits in and close it.
+                ex = run_executor(reg, run_id) or {}
+                note = "removed from this server's queue"
+                if ex.get("kind") == "slurm" and ex.get("job_id"):
+                    from mofsbu import slurm
+
+                    try:
+                        slurm.cancel(ex["job_id"])
+                        note = f"Slurm job {ex['job_id']} cancelled before it started"
+                    except slurm.SlurmError as exc:
+                        raise HTTPException(409, str(exc)) from exc
+                else:
+                    _dequeue(run_id)
+                counts = finalise_cancel(reg, run_id)
+                running.pop(run_id, None)
+                return {"run_id": run_id, "requested": True, "was": QUEUED,
+                        "pending": 0, "in_flight": 0,
+                        "note": f"stopped — {note}; {counts['cancelled_tasks']} task(s) "
+                                f"cancelled"}
             changed = request_cancel(reg, run_id)
             # Stopping is cooperative: a worker notices the flag and the executor closes
             # the run out.  With no executor — nothing here is running it and no live
@@ -735,24 +925,40 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
                 raise HTTPException(404, f"no run {run_id}")
             swept = sweep_interrupted(reg, run_id=run_id)
             live = run_liveness(reg, run_id)
-            elsewhere = (running.get(run_id) != "running" and bool(live["workers"])
-                         and live["verdict"] == "live")
+            here = in_this_server(run_id)
+            elsewhere = (not here and bool(live["workers"]) and live["verdict"] == "live")
             revived = resume_run(reg, run_id)
             pending = task_counts(reg, run_id).get("pending", 0)
-        started = False
-        if pending and running.get(run_id) != "running" and not elsewhere:
-            _restore_compute(payload, was["device"], was["workers"])
-            _start_execution(run_db, BuildSpec.from_json(was["spec_json"]), run_id)
-            started = True
-        note = (f"resumed: executing {pending} task(s)" if started else
-                "already executing" if pending and running.get(run_id) == "running" else
+            started, executor = False, None
+            if pending and not here and not elsewhere:
+                from mofsbu.registry.jobs import run_compute, run_executor
+                from mofsbu.ui.active import compute_snapshot
+
+                stored = run_compute(reg, run_id) or {}
+                before = run_executor(reg, run_id) or {}
+                _restore_compute(payload, was["device"], was["workers"])
+                _compute_from({k: v for k, v in payload.items()
+                               if k not in ("device", "workers")})
+                compute = {**stored, **compute_snapshot()}
+                kind = (payload.get("executor") or before.get("kind") or "server").lower()
+                if kind == "slurm":
+                    options = {**{k: before.get(k) for k in ("partition", "cpus",
+                                                             "mem_gb", "time")},
+                               **(payload.get("slurm") or {})}
+                    executor = _submit_slurm(reg, run_db, run_id, compute, options)
+                else:
+                    _enqueue(reg, run_db, run_id, compute)
+                    executor = {"kind": "server"}
+                started = True
+        note = (f"resumed: {pending} task(s) queued to execute" if started else
+                "already queued or executing in this server" if pending and here else
                 f"{pending} task(s) waiting; live workers elsewhere are executing this run"
                 if pending else "nothing left to do in this run")
         from mofsbu.config import compute_device
 
         return {"run_id": run_id, "revived": revived, "was": was["status"],
                 "swept": swept, "pending": pending, "started": started, "note": note,
-                "device": compute_device() if started else None}
+                "executor": executor, "device": compute_device() if started else None}
 
     @router.get("/api/runs/{run_id}/tasks")
     def get_run_tasks(run_id: int, status: str | None = None,
@@ -827,13 +1033,20 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
             import json as _json
 
             shim = _ReadOnlyRegistry(con)
+            from mofsbu.registry.jobs import run_executor
+
+            waiting = queue_ids()
             for row in rows:
                 item = dict(row)
                 item["thread"] = running.get(row["id"], "")
                 item["diagnostics"] = _json.loads(item.pop("diagnostics_json", "[]") or "[]")
                 item["liveness"] = _liveness(shim, item)
+                item["executor"] = run_executor(shim, row["id"])
+                item["queue_position"] = (waiting.index(row["id"]) + 1
+                                          if row["id"] in waiting else None)
                 out.append(item)
-            return {"runs": out}
+            return {"runs": out,
+                    "queue": {"executing": dispatcher["current"], "waiting": waiting}}
         finally:
             con.close()
 
@@ -908,7 +1121,6 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
         """
         from mofsbu.registry import BlobStore, Registry
         from mofsbu.registry.jobs import add_task, create_run
-        from mofsbu.runner import work
 
         con = _ro()
         try:
@@ -929,29 +1141,15 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
                                f"(task {row['task_id']}, run {row['run_id']})"})
 
         _restore_compute(payload, row["device"], row["workers"])
+        from mofsbu.ui.active import compute_snapshot
+
         run_db = current()
         with Registry(run_db, BlobStore(store_path)) as reg:
             reg.migrate("builder")
             run_id = create_run(reg, spec, note=spec.note)
             task_id = add_task(reg, run_id, row["kind"], json.loads(row["payload_json"]))
             reg.conn.commit()
-
-        def execute() -> None:
-            from mofsbu.registry import relabel_all
-            from mofsbu.registry.jobs import finish_run
-
-            try:
-                with Registry(run_db, BlobStore(store_path)) as r2:
-                    work(r2, spec, run_id)
-                    relabel_all(r2)
-                    finish_run(r2, run_id)
-                running.pop(run_id, None)
-            except Exception as exc:                               # noqa: BLE001
-                running[run_id] = f"{type(exc).__name__}: {exc}"
-
-        running[run_id] = "running"
-        threading.Thread(target=execute, daemon=True,
-                         name=f"mofsbu-rerun-{run_id}").start()
+            _enqueue(reg, run_db, run_id, compute_snapshot(), how="replay")
         return JSONResponse({"run_id": run_id, "task_id": task_id, "tasks": 1,
                              "source_task": row["task_id"], "source_run": row["run_id"],
                              "structure_id": structure_id}, status_code=202)

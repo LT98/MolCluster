@@ -79,6 +79,18 @@ write, list and reload named specs from `spec_dir`, so a run is reproducible fro
   count exceeds them, and says when the server runs outside this machine's Slurm queue. A
   server started with `MOFSBU_MAX_WORKERS` refuses a count above it, and the field's `max`
   shows it.
+- **More worker settings** (folded): workers that only relax (blank = one per declared
+  card), the free-RAM and free-GPU-memory floors below which a worker claims nothing, and
+  how many tasks a relax process runs before a fresh one takes over. Blank means unset.
+  Each was an environment variable only (`MOFSBU_RELAX_WORKERS`, `MOFSBU_MIN_FREE_RAM_GIB`,
+  `MOFSBU_MIN_FREE_VRAM_GIB`, `MOFSBU_RELAX_MAX_TASKS`).
+- **Cards on this machine** — every card, read with `nvidia-smi` (so the server opens no
+  CUDA context): memory used, load, and the processes on it by name (`mofsbu-relax:12`,
+  `ollama`, `pw.x`). A card this server cannot see is listed as such. Information for
+  choosing a card by hand; nothing on the page chooses one.
+- **These settings belong to the next run.** Each run stores the declaration it was
+  submitted with and executes under it (D34). While a run executes in this server, a change
+  here is held and applied when it ends, and the page says so in amber.
 - `GET`/`POST /api/databases`, `POST /api/database/select` — create a registry, list them,
   and switch the *whole app* to one. The viewer follows the switch, because every endpoint
   asks `ActiveDatabase` where the registry is at request time rather than capturing it at
@@ -92,9 +104,28 @@ geometry choice, `relax_fmax`/`relax_steps`, `relax_dtype`, `max_denticity`,
 `solvation_media`, a seed — and lists each as `loaded → page value`. Saving or submitting
 then asks for confirmation. Run such a spec as written with `scripts/run_spec.py`.
 
+## Where it runs
+
+Two choices, and the page never hides either:
+
+- **A Slurm job** — preselected when the machine has a Slurm queue and this server is not
+  itself inside a job, because on a shared machine the queue is what keeps track of who uses
+  which cores. Pick the partition (limited to `MOFSBU_SLURM_PARTITIONS` when the launcher
+  sets it), CPUs (at least the worker count, at most `MOFSBU_MAX_WORKERS`), memory and time
+  limit (blank = the partition's defaults). The page shows the queue's current CPU load and
+  whether Slurm schedules the cards: with GRES it assigns the number of cards the device
+  choice implies; without it (this workstation) the chosen card is exported to the job and
+  **not enforced**, so check the card list first. The job is named `mofsbu-run:ID` in
+  `squeue` and `sq`, writes its log to `<database folder>/slurm/run-ID-JOB.out`, sizes its
+  workers from its allocation, and keeps going when the server stops.
+- **This server** — runs wait their turn and execute one at a time, in order of
+  submission, each with the settings it was submitted with. A run here is tied to the
+  server: stop it, or close the window it was started from, and the executing run stops
+  part-way and the queued ones are left `interrupted`. Nothing restarts them on its own;
+  resume them from the run inspector.
+
 ## Submitting
 
-`POST /api/runs` queues the run. From there the Run inspector owns it — including
-`cancel` and `resume`. The run executes inside this server: stopping the server, or closing
-the window it was started from, stops the run part-way, and the page says so beside the
-button.
+`POST /api/runs` plans the run and queues it where the section above says. The message
+under the button says which: queued behind N runs, executing now, or submitted to Slurm as
+job J. From there the Run inspector owns it — including `cancel` and `resume`.

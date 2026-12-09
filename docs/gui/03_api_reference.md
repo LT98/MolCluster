@@ -18,7 +18,7 @@ A server started by the launcher answers only requests that carry its access tok
 | GET | `/graph` | Graph | the formation-energy graph page |
 | GET | `/api/capabilities` | Builder | what the pipeline can do; the page renders from this |
 | GET | `/api/compute` | Setup | devices present, and the one declared; `cpus`/`cpu_source` (`slurm-allocation`, `affinity`, `cpu_count`), `max_workers` (the launcher's ceiling or null), `queue`/`inside`/`note` (Slurm), `oversubscribed` |
-| POST | `/api/compute` | Setup | declare the device and worker count for this server; 400 above `MOFSBU_MAX_WORKERS` |
+| POST | `/api/compute` | Setup | declare the next run's `device`, `workers`, `relax_workers`, `min_free_ram_gib`, `min_free_vram_gib`, `relax_max_tasks` (null or "" = unset); checked whole before any is applied; 400 above `MOFSBU_MAX_WORKERS`. The response adds `executing`, `running_compute`, `cards` (nvidia-smi) and `slurm` (partitions, CPU load, GRES) |
 | GET | `/api/databases` | Setup | list registries |
 | POST | `/api/databases` | Setup | create one |
 | POST | `/api/database/select` | Setup | switch the whole app to one |
@@ -31,10 +31,10 @@ A server started by the launcher answers only requests that carry its access tok
 | POST | `/api/spec` | Builder | write one |
 | POST | `/api/spec/unsent` | Builder | `{loaded, page}` → the `fields` where the page's spec differs from the loaded one, i.e. what a resubmit from the page would drop or change; writes nothing |
 | POST | `/api/estimate` | Builder | **the same enumeration submitting performs**; `large` flags a run above 12000 tasks (advisory — a submitted spec is never cut); `capped` is only ever filled by guarded backend planning |
-| POST | `/api/runs` | Runs | queue a run |
-| GET | `/api/runs` | Runs | list runs, with computed liveness |
+| POST | `/api/runs` | Runs | plan a run and queue it: `executor` `"server"` (default; one run at a time, in order) or `"slurm"` with `slurm: {partition, cpus, mem_gb, time}`; takes the `/api/compute` fields too. Returns `compute` (stored on the run), `executor` (`job_id` for Slurm) and `queue_ahead` |
+| GET | `/api/runs` | Runs | list runs, with computed liveness, `executor` and `queue_position`; top-level `queue: {executing, waiting}` |
 | GET | `/api/runs/{run_id}` | Runs | one run |
-| POST | `/api/runs/{run_id}/cancel` | Runs | cancel |
+| POST | `/api/runs/{run_id}/cancel` | Runs | cancel; a `queued` run is taken out of its queue (`scancel` for a job) and closed at once |
 | POST | `/api/runs/{run_id}/resume` | Runs | re-queue cancelled (and lock-failed) tasks and execute them with the stored spec |
 | GET | `/api/runs/{run_id}/tasks` | Runs | tasks; `status=`, `code=`, `limit=`, `offset=` |
 | GET | `/api/structures` | Registry | listing; filters + `include_hidden=1` |

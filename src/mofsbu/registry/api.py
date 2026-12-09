@@ -359,16 +359,18 @@ def relabel_all(reg: Registry) -> int:
     is refreshed after aliases change.  Labels are still never searched.
     """
     aliases = fragment_aliases(reg)
-    n = 0
-    for row in reg.conn.execute("SELECT id, typed_graph_hash, l2_isomer_tag, l2_source "
-                                "FROM structures"):
+    # Read everything before the first write (#110): an UPDATE issued while the SELECT is
+    # still stepping upgrades its read snapshot, and a commit from another connection in
+    # between fails it at once with "database is locked", without waiting.
+    rows = reg.conn.execute("SELECT id, typed_graph_hash, l2_isomer_tag, l2_source "
+                            "FROM structures").fetchall()
+    labels = []
+    for row in rows:
         g = TypedGraph.from_json(reg.store.get(row["typed_graph_hash"]))
-        label = compose_label(g, aliases=aliases, l2_tag=row["l2_isomer_tag"],
-                              l2_known=row["l2_source"] == "geometry")
-        reg.conn.execute("UPDATE structures SET display_label=? WHERE id=?",
-                         (label, row["id"]))
-        n += 1
-    return n
+        labels.append((compose_label(g, aliases=aliases, l2_tag=row["l2_isomer_tag"],
+                                     l2_known=row["l2_source"] == "geometry"), row["id"]))
+    reg.conn.executemany("UPDATE structures SET display_label=? WHERE id=?", labels)
+    return len(labels)
 
 
 def put_reaction(reg: Registry, product_id: int, prov: Provenance) -> int:

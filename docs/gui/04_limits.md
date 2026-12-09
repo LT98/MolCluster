@@ -179,6 +179,22 @@ that they agree — a ladder filled with water can be priced in another continuu
 from one medium named in the spec is decided and not built (`WORKPLAN_energy.md` stage 0), as is
 refusing to price a structure that has no solvated root to compose from.
 
+## Scheduling is by hand
+
+A run goes where you send it (D34); nothing picks hardware or reorders work for you.
+
+- **One run at a time per server.** Runs submitted to the server wait in order of
+  submission. There is no reordering and no priority; stop a queued run and resubmit it to
+  change its place.
+- **Slurm does not schedule the cards here.** The workstation's node declares no GPU GRES,
+  so a Slurm run's card is exported to the job, not reserved: two jobs can be given the same
+  card. Check the card list on the builder page. Configuring GRES (with `ConstrainDevices`)
+  makes Slurm assign them, and the page then says so.
+- **A queued run in a stopped server is not restarted.** It becomes `interrupted` and waits
+  for a resume. A Slurm run is the one that survives a server restart.
+- **No automatic placement.** Nothing chooses between the server and Slurm, a partition, or
+  a card from load; the page shows the load and you choose.
+
 ## Two things that are deliberate, not missing
 
 - **The viewer cannot write.** Not an oversight — `mode=ro` plus `PRAGMA query_only`, with
