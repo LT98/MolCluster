@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import sqlite3
 from dataclasses import dataclass
 from typing import Any, Iterator, Sequence
 
@@ -34,6 +35,10 @@ CANCELLING, CANCELLED = "cancelling", "cancelled"
 # wrong with the chemistry: the process it was running in stopped existing, which is a
 # third thing and the only one that can simply be continued.
 INTERRUPTED = "interrupted"
+# Planned, and waiting for the executor `runs.executor_json` names (D34): this server's
+# queue, or a Slurm job.  Live while that owner is; `interrupted` once it is not.
+QUEUED = "queued"
+RUNNING = "running"
 
 #: How long a run with nothing in flight may go unstamped before it is taken to be over.
 #: Only ever applied when NO task is claimed — see `run_liveness`, which refuses to call a
@@ -131,6 +136,84 @@ def create_run(reg: Registry, spec: BuildSpec, *, note: str = "",
         (spec.digest, spec.to_json(indent=None), PENDING, note or spec.note,
          socket.gethostname(), device, workers, utcnow()))
     return int(cur.lastrowid)
+
+
+def _run_json(reg: Registry, run_id: int, column: str) -> dict[str, Any] | None:
+    """`compute_json` / `executor_json` of a run; None where absent (older registries,
+    read-only connections that cannot add the column, or runs started outside the page)."""
+    try:
+        row = reg.conn.execute(f"SELECT {column} FROM runs WHERE id=?", (run_id,)).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    if row is None or not row[0]:
+        return None
+    try:
+        return json.loads(row[0])
+    except json.JSONDecodeError:
+        return None
+
+
+def run_compute(reg: Registry, run_id: int) -> dict[str, str] | None:
+    """The compute declaration a run executes under (D34), or None if none was stored."""
+    return _run_json(reg, run_id, "compute_json")
+
+
+def run_executor(reg: Registry, run_id: int) -> dict[str, Any] | None:
+    """Who executes a run (D34): {"kind": "server", "owner": ...} or {"kind": "slurm", ...}."""
+    return _run_json(reg, run_id, "executor_json")
+
+
+def record_compute(reg: Registry, run_id: int, compute: dict[str, str]) -> None:
+    reg.conn.execute("UPDATE runs SET compute_json=? WHERE id=?",
+                     (json.dumps(compute, sort_keys=True), run_id))
+
+
+def queue_run(reg: Registry, run_id: int, executor: dict[str, Any]) -> None:
+    """Mark a planned run `queued` under the executor that will take it (D34)."""
+    reg.conn.execute("UPDATE runs SET status=?, executor_json=?, heartbeat_at=?, "
+                     "finished_at=NULL WHERE id=?",
+                     (QUEUED, json.dumps(executor, sort_keys=True), utcnow(), run_id))
+    reg.conn.commit()
+
+
+def start_queued(reg: Registry, run_id: int) -> bool:
+    """An executor takes a queued (or pending) run.  False if it was stopped meanwhile."""
+    cur = reg.conn.execute(
+        "UPDATE runs SET status=?, heartbeat_at=? WHERE id=? AND status IN (?,?)",
+        (RUNNING, utcnow(), run_id, QUEUED, PENDING))
+    reg.conn.commit()
+    return cur.rowcount > 0
+
+
+def _queued_liveness(reg: Registry, run_id: int) -> dict[str, Any]:
+    """A queued run is as live as the owner it waits for: its server, or its Slurm job."""
+    ex = run_executor(reg, run_id) or {}
+    if ex.get("kind") == "slurm":
+        from mofsbu.slurm import job_state
+
+        job = job_state(ex.get("job_id"))
+        if job["state"] == "unknown":
+            return {"verdict": "unknown", "workers": [], "queued": ex,
+                    "reason": f"waiting for Slurm job {ex.get('job_id')}; the queue could "
+                              f"not be asked ({job['reason']})"}
+        if job["state"] is None:
+            return {"verdict": "interrupted", "workers": [], "queued": ex,
+                    "reason": f"Slurm job {ex.get('job_id')} left the queue before it "
+                              f"started this run"}
+        return {"verdict": "live", "workers": [], "queued": ex, "job": job,
+                "reason": f"Slurm job {ex.get('job_id')} is {job['state'].lower()}"
+                          + (f" ({job['reason']})" if job.get("reason") not in
+                             (None, "", "None") else "")}
+    owner = ex.get("owner")
+    alive = worker_alive(owner)
+    if alive is False or not owner:
+        return {"verdict": "interrupted", "workers": [], "queued": ex,
+                "reason": "it was queued in a server that has stopped"}
+    if alive is None:
+        return {"verdict": "unknown", "workers": [], "queued": ex,
+                "reason": f"queued in a server on another machine ({owner})"}
+    return {"verdict": "live", "workers": [], "queued": ex,
+            "reason": f"waiting in the run queue of the server {owner}"}
 
 
 def set_diagnostics(reg: Registry, run_id: int, diagnostics: list[dict[str, Any]]) -> None:
@@ -499,6 +582,8 @@ def run_liveness(reg: Registry, run_id: int) -> dict[str, Any]:
     if row["status"] in TERMINAL_RUN_STATUSES:
         return {"verdict": "finished", "reason": f"the run is {row['status']}",
                 "workers": [], "status": row["status"]}
+    if row["status"] == QUEUED:
+        return _queued_liveness(reg, run_id)
 
     counts = task_counts(reg, run_id)
     claimants = [r["claimed_by"] for r in reg.conn.execute(
@@ -597,8 +682,8 @@ def request_cancel(reg: Registry, run_id: int) -> bool:
     an hour of xTB thrown away to save ten seconds is a bad trade.
     """
     cur = reg.conn.execute(
-        "UPDATE runs SET status=? WHERE id=? AND status IN (?,?,?)",
-        (CANCELLING, run_id, PENDING, "running", CANCELLING))
+        "UPDATE runs SET status=? WHERE id=? AND status IN (?,?,?,?)",
+        (CANCELLING, run_id, PENDING, QUEUED, RUNNING, CANCELLING))
     reg.conn.commit()
     return cur.rowcount > 0
 

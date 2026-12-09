@@ -70,6 +70,12 @@ prefer: `MOFSBU_PYTHON=/path/to/envs/NAME/bin/python ./launch/mofsbu.sh`.
 Device and database are also changeable **inside the page** (`/builder`), so neither one
 needs a restart or a flag. See "Choosing hardware and database" below.
 
+**Access token.** Every account on a machine can reach `127.0.0.1`, so the server answers only
+to its user's token, kept in `~/.config/mofsbu/ui-token` (created `0600` on first start;
+`MOFSBU_UI_TOKEN` overrides it). The URLs printed at start-up carry it once as `?token=…`, and
+the browser keeps a cookie after that; `--open` opens the tokenised URL. Scripts send an
+`X-Mofsbu-Token` header. `--no-token` serves without one, for development only.
+
 ## Running things (development)
 
 Always run from the **repo root**, never from inside `src/` or a package folder: Python puts the
@@ -229,11 +235,32 @@ seize hardware or to switch theories:
 
     MOFSBU_PROFILE   laptop | workstation        # how many workers may run
     MOFSBU_WORKERS   N                           # or say exactly how many
+    MOFSBU_MAX_WORKERS        N   # the most a server may be declared to use, from the page too; unset = no ceiling
+    MOFSBU_SLURM_PARTITIONS   a,b # the partitions the page offers for Slurm runs; unset = all
     MOFSBU_DEVICE    cpu | cuda | cuda:N | mps | cuda:0,cuda:1   # where the MLIP and DFT run
     MOFSBU_ML_MODEL  mace-mp-0 | mace-omol-0 | mace-mh-1 | mace-polar-1-{s,m,l}   # WHICH MLIP; default mace-mp-0
     MOFSBU_MIN_FREE_RAM_GIB   G   # claim no task while less RAM than this is free; unset = no check
     MOFSBU_MIN_FREE_VRAM_GIB  G   # same for MOFSBU_DEVICE, on the workers that relax with ML or DFT
     MOFSBU_RELAX_MAX_TASKS    N   # a relax worker hands over to a fresh process after N tasks; unset = never
+
+A declared workstation sizes its workers from the CPUs the process **may use** — its affinity
+mask, which a Slurm allocation, a cgroup cpuset or `taskset` narrows — not the machine's count
+(#103): one CPU is left free outside Slurm, none inside an allocation. A finalise worker's
+OpenMP share is divided the same way. On a machine with a Slurm queue, a server started
+outside it says so on `/builder` and at start-up: its workers take cores Slurm has handed to
+queued jobs, and Slurm cannot see them.
+
+**Where a run executes (D34).** The builder page sends a run either to this server, which
+executes one run at a time in order of submission, or to Slurm as a job named
+`mofsbu-run:ID`, recommended on a shared machine. Each run stores the compute declaration it
+was submitted with (`runs.compute_json`) and executes under it, so changing the page while a
+run executes affects only the next one. A Slurm job runs
+
+    python scripts/run_spec.py --execute-run ID --db DB --store STORE
+
+with the run's declaration as its environment, sizes its workers from the allocation, and
+logs to `<database folder>/slurm/`. Without GPU GRES on the node, the chosen card is exported
+as `CUDA_VISIBLE_DEVICES` and Slurm does not enforce it.
 
 A worker under a floor leaves its next task **pending** and waits (printing once why), so a
 task that would not fit is never started and failed; another worker, or this one once memory

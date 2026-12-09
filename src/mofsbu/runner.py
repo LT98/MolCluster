@@ -27,13 +27,14 @@ import traceback
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Any, Sequence
 
 from rdkit import Chem
 
 from mofsbu.config import (
     compute_devices, device_note, max_workers, parallel_enabled, physical_device, pin_env,
-    relax_workers,
+    relax_workers, usable_cpus,
 )
 from mofsbu.energy.backends import combined_multiplicity, spin_class_multiplicity
 from mofsbu.geometry.embed import embed_molecule, embed_with_report, to_xyz
@@ -2184,7 +2185,7 @@ def finalise_env(n_workers: int) -> dict[str, str]:
     from `OMP_NUM_THREADS` or one thread per core, beside tblite's OpenMP pool (measured: 63
     threads per worker at a share of 32, 159 with nothing set).
     """
-    threads = max(1, (os.cpu_count() or 1) // max(1, n_workers))
+    threads = max(1, usable_cpus()[0] // max(1, n_workers))     # the allowed CPUs (#103)
     return {"CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": str(threads),
             "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
 
@@ -2253,7 +2254,8 @@ class WorkerPlan:
         return f"{self.build} building + {self.relax} relaxing"
 
 
-def plan_workers(workers: int | None = None, *, relaxes: bool = True) -> WorkerPlan:
+def plan_workers(workers: int | None = None, *, relaxes: bool = True,
+                 env: Mapping[str, str] | None = None) -> WorkerPlan:
     """Divide the declared workers between construction and relaxation.
 
     An explicit `workers` is a declaration in its own right (a `--workers` flag, the
@@ -2266,12 +2268,14 @@ def plan_workers(workers: int | None = None, *, relaxes: bool = True) -> WorkerP
     feeds them empty and the machine with one busy core, which is the shape this split
     exists to undo.  `relaxes=False` — a `construct` run — has no second queue at all, and
     reserving a worker for it would idle a core for the length of the run.
+
+    `env` judges a declaration other than this process's (the page's next-run one, D34).
     """
-    total = workers if workers is not None else max_workers()
+    total = workers if workers is not None else max_workers(env)
     total = max(1, int(total))
-    if total <= 1 or (workers is None and not parallel_enabled()):
+    if total <= 1 or (workers is None and not parallel_enabled(env)):
         return WorkerPlan(1, 1, 0)
-    n_relax = min(max(0, relax_workers()) if relaxes else 0, total - 1)
+    n_relax = min(max(0, relax_workers(env)) if relaxes else 0, total - 1)
     return WorkerPlan(total, total - n_relax, n_relax)
 
 

@@ -188,6 +188,48 @@ share a coordination sphere.">
                title="1 keeps a laptop responsive. More than one declares a workstation.">
         <span class="muted" id="hwNote" style="align-self:center"></span>
       </div>
+      <div class="muted" id="cpuNote" style="margin-top:6px"></div>
+      <details style="margin-top:6px">
+        <summary class="muted">more worker settings</summary>
+        <label for="relaxWorkers">workers that only relax (blank = automatic)</label>
+        <input id="relaxWorkers" type="number" min="0" style="width:90px">
+        <label for="ramFloor">claim nothing while less RAM than this is free (GiB, blank = no check)</label>
+        <input id="ramFloor" type="number" min="0" step="0.5" style="width:90px">
+        <label for="vramFloor">claim nothing while less GPU memory than this is free (GiB, blank = no check)</label>
+        <input id="vramFloor" type="number" min="0" step="0.5" style="width:90px">
+        <label for="relaxMax">start a fresh relax process every N tasks (blank = never)</label>
+        <input id="relaxMax" type="number" min="0" style="width:90px">
+      </details>
+      <div id="execNote" style="margin-top:6px"></div>
+      <label>cards on this machine</label>
+      <div id="cardList" class="muted"></div>
+    </fieldset>
+
+    <!-- ── where the run executes (D34) ───────────────────────────────────
+         A run either waits in this server's queue (one at a time, in order) or goes
+         to Slurm as a job, which is how a shared machine keeps track of who uses what. -->
+    <fieldset>
+      <legend>where it runs</legend>
+      <label style="display:flex;gap:6px;align-items:center;color:inherit">
+        <input type="radio" name="executor" value="slurm" id="exSlurm">
+        <span>a Slurm job <b>(recommended on a shared machine)</b></span></label>
+      <label style="display:flex;gap:6px;align-items:center;color:inherit">
+        <input type="radio" name="executor" value="server" id="exServer">
+        <span>this server — one run at a time, queued in order</span></label>
+      <div id="slurmBox" style="margin-top:4px">
+        <div class="row">
+          <span style="flex:1 1 40%"><label for="partition">partition</label>
+            <select id="partition"></select></span>
+          <span style="flex:0 0 80px"><label for="slurmCpus">CPUs</label>
+            <input id="slurmCpus" type="number" min="1"></span>
+          <span style="flex:0 0 100px"><label for="slurmMem">memory GiB</label>
+            <input id="slurmMem" type="number" min="1" placeholder="default"></span>
+          <span style="flex:1 1 30%"><label for="slurmTime">time limit</label>
+            <input id="slurmTime" placeholder="partition limit"></span>
+        </div>
+        <div class="muted" id="slurmNote" style="margin-top:4px"></div>
+      </div>
+      <div class="muted" id="serverNote" style="margin-top:4px"></div>
     </fieldset>
 
     <!-- ── which registry ─────────────────────────────────────────────────
@@ -215,7 +257,9 @@ share a coordination sphere.">
       <button id="saveSpec">Save spec JSON</button>
       <button class="primary" id="submit">Submit run</button>
     </div>
+    <div class="muted" style="margin-top:6px" id="lifeNote"></div>
     <div id="submitMsg" class="muted" style="margin-top:8px"></div>
+    <div id="unsent"></div>
     <div id="diagnostics"></div>
 
     <h2 style="margin-top:18px">runs</h2>
@@ -226,7 +270,8 @@ share a coordination sphere.">
 
 <script>
 const $ = s => document.querySelector(s);
-const state = {molecules: [], metals: [], caps: null, current: null, compute: null};
+const state = {molecules: [], metals: [], caps: null, current: null, compute: null,
+               unsent: [], unsentFrom: ''};
 
 async function api(path, opts) {
   const r = await fetch(path, opts);
@@ -288,9 +333,75 @@ function renderCompute(c) {
   $('#device').innerHTML = c.devices.map(d =>
     `<option value="${d.id}" ${d.id === c.device ? 'selected' : ''}>${d.label}</option>`).join('');
   $('#workers').value = c.workers;
+  if (c.max_workers) $('#workers').max = c.max_workers; else $('#workers').removeAttribute('max');
+  $('#relaxWorkers').value = c.relax_workers_declared ?? '';
+  $('#relaxWorkers').placeholder = `auto (${c.relax_workers_auto ?? 0})`;
+  $('#ramFloor').value = c.min_free_ram_gib ?? '';
+  $('#vramFloor').value = c.min_free_vram_gib ?? '';
+  $('#relaxMax').value = c.relax_max_tasks ?? '';
   showHwNote();
-  $('#device').onchange = applyCompute;
-  $('#workers').onchange = applyCompute;
+  renderCards(c);
+  renderExecutor(c);
+  for (const id of ['#device', '#workers', '#relaxWorkers', '#ramFloor', '#vramFloor',
+                    '#relaxMax']) $(id).onchange = applyCompute;
+}
+
+// Every card on the machine and what is on it, from nvidia-smi: the facts a person needs
+// to assign a card by hand. Nothing here chooses one.
+function renderCards(c) {
+  const cards = c.cards || [];
+  $('#cardList').innerHTML = cards.length ? cards.map(k => {
+    const procs = (k.processes || []).map(p =>
+      `${mofsbuChrome.esc(p.name)}${p.mem_gib != null ? ` ${p.mem_gib.toFixed(1)} GiB` : ''}`);
+    return `<div><b>${k.device ? mofsbuChrome.esc(k.device) : 'not visible here'}</b>
+      · ${mofsbuChrome.esc(k.name)} · ${k.mem_used_gib}/${k.mem_total_gib} GiB used
+      · ${k.util ?? '?'}% busy${procs.length ? ' · ' + procs.join(', ') : ' · idle'}</div>`;
+  }).join('') : 'nvidia-smi is not available here';
+  $('#execNote').innerHTML = c.executing
+    ? '<span style="color:var(--warn)">a run is executing in this server: these settings '
+      + 'apply to the next run, never to the one going</span>' : '';
+}
+
+// Where a run executes. Slurm is preselected when there is a queue and this server is
+// not itself inside a job; the page never hides the choice.
+function renderExecutor(c) {
+  const sl = c.slurm || {};
+  const avail = !!sl.available && !sl.error;
+  $('#exSlurm').disabled = !avail;
+  if (!document.querySelector('input[name=executor]:checked'))
+    (avail && sl.recommended ? $('#exSlurm') : $('#exServer')).checked = true;
+  $('#partition').innerHTML = (sl.partitions || []).map(p =>
+    `<option value="${mofsbuChrome.esc(p.name)}" ${p.default ? 'selected' : ''}>`
+    + `${mofsbuChrome.esc(p.name)} (${mofsbuChrome.esc(p.time_limit)})</option>`).join('');
+  if (!$('#slurmCpus').value) $('#slurmCpus').value = c.workers;
+  $('#slurmNote').innerHTML = !sl.available ? 'no Slurm queue on this machine'
+    : sl.error ? `<span class="err">${mofsbuChrome.esc(sl.error)}</span>`
+    : `queue: ${sl.cpu_alloc}/${sl.cpu_total} CPUs allocated · `
+      + `${mofsbuChrome.esc(sl.gpu_note)}. The job is named <code>mofsbu-run:ID</code> `
+      + `in <code>squeue</code> / <code>sq</code>.`;
+  document.querySelectorAll('input[name=executor]').forEach(r => r.onchange = showExecutor);
+  showExecutor();
+}
+
+function showExecutor() {
+  const slurm = $('#exSlurm').checked;
+  $('#slurmBox').style.display = slurm ? '' : 'none';
+  $('#serverNote').textContent = slurm ? '' :
+    'Runs wait their turn and execute one at a time with the settings they were '
+    + 'submitted with.';
+  $('#lifeNote').innerHTML = slurm
+    ? 'A Slurm run keeps going when this server stops; the <a href="/runs">run '
+      + 'inspector</a> follows it.'
+    : 'A run in this server is tied to it: stop the server, or close the window it was '
+      + 'started from, and the run stops part-way (queued runs too). The '
+      + '<a href="/runs">run inspector</a> can resume it.';
+}
+
+function computeFields() {
+  const blank = id => $(id).value === '' ? null : +$(id).value;
+  return {device: $('#device').value, workers: +$('#workers').value || 1,
+          relax_workers: blank('#relaxWorkers'), min_free_ram_gib: blank('#ramFloor'),
+          min_free_vram_gib: blank('#vramFloor'), relax_max_tasks: blank('#relaxMax')};
 }
 
 // The worker note says how the pool is DIVIDED, not just how big it is. Construction is
@@ -310,15 +421,29 @@ function showHwNote() {
       : 'GPU runs apply to ml_go only')
     + ' · ' + (n > 1 ? `workstation: ${n} workers` : 'laptop: one worker')
     + (c.worker_note && n > 1 ? ` (${c.worker_note})` : '');
+  // Which CPUs the workers may use (#103): the affinity mask a Slurm job or taskset gives
+  // this server, not the machine's count, plus whether the server bypasses the queue.
+  const src = {'slurm-allocation': 'its Slurm allocation', affinity: 'its CPU mask',
+               cpu_count: 'the whole machine'}[c.cpu_source] || 'this machine';
+  const over = n > (c.cpus || n);
+  $('#cpuNote').innerHTML =
+    `${c.cpus ?? '?'} CPU(s) usable (${src})`
+    + (c.max_workers ? ` · at most ${c.max_workers} worker(s) on this server` : '')
+    + (over ? ` · <span style="color:var(--warn)">${n} workers on ${c.cpus} CPUs `
+              + `will compete for them</span>` : '')
+    + (c.note ? `<br>${c.inside ? '' : '<span style="color:var(--warn)">'}${c.note}`
+                + `${c.inside ? '' : '</span>'}` : '');
 }
 
 async function applyCompute() {
   try {
     const c = await api('/api/compute', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({device: $('#device').value, workers: +$('#workers').value || 1})});
+      body: JSON.stringify(computeFields())});
     state.compute = c;
     showHwNote();
+    renderCards(c);
+    $('#relaxWorkers').placeholder = `auto (${c.relax_workers_auto ?? 0})`;
     $('#submitMsg').textContent =
       `device ${c.device} · ${c.workers} worker(s)`
       + (c.worker_note && c.workers > 1 ? ` · ${c.worker_note}` : '');
@@ -476,10 +601,16 @@ $('#addMetal').onclick = () => {
 async function loadLibrary() {
   const {molecules} = await api('/api/library');
   const el = $('#libList');
+  // Reference entries are the shared, tracked set: usable, never deletable from here.
   el.innerHTML = molecules.length ? molecules.map(m => `
-    <li><span><b>${m.name}</b> <span class="mono muted">${m.smiles}</span></span>
+    <li><span><b>${m.name}</b> <span class="mono muted">${m.smiles}</span>
+        ${m.source === 'reference' ? '<span class="muted" title="shared reference '
+          + 'library: changed by editing data/reference/molecule_library.json">· shared</span>'
+          : ''}</span>
         <span><button data-add='${JSON.stringify(m)}'>use</button>
-              <button class="x" data-del="${m.name}">✕</button></span></li>`).join('')
+              ${m.source === 'reference' ? ''
+                : `<button class="x" data-del="${m.name}" title="delete from your library">✕</button>`}
+        </span></li>`).join('')
     : '<li class="muted">empty — save a molecule to build one up</li>';
   el.querySelectorAll('button[data-add]').forEach(b => b.onclick = () => {
     const m = JSON.parse(b.dataset.add);
@@ -487,7 +618,10 @@ async function loadLibrary() {
     $('#molmult').value = m.multiplicity; doPreview();
   });
   el.querySelectorAll('button[data-del]').forEach(b => b.onclick = async () => {
-    await api('/api/library/' + encodeURIComponent(b.dataset.del), {method: 'DELETE'});
+    if (!confirm(`Delete "${b.dataset.del}" from your library?`)) return;
+    try {
+      await api('/api/library/' + encodeURIComponent(b.dataset.del), {method: 'DELETE'});
+    } catch (e) { $('#submitMsg').innerHTML = `<span class="err">${e.message}</span>`; }
     loadLibrary();
   });
 }
@@ -520,7 +654,41 @@ async function loadSpecs() {
     const {spec, name} = await api('/api/specs/' + b.dataset.load);
     applySpec(spec); $('#specName').value = name;
     $('#submitMsg').textContent = `loaded ${name}`;
+    await checkUnsent(spec, name);
   });
+}
+
+// What this page cannot send. The loaded spec and the page's own spec, both normalised
+// by the server, differ exactly in the fields a submit from here would drop or change
+// (routes, a geometry choice, relaxation settings...). Asked once, right after loading,
+// so later edits are not reported as losses.
+async function checkUnsent(spec, name) {
+  state.unsent = []; state.unsentFrom = name;
+  try {
+    const res = await api('/api/spec/unsent', {method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({loaded: spec, page: buildSpec()})});
+    state.unsent = res.fields || [];
+  } catch (e) { state.unsent = []; }
+  renderUnsent();
+}
+
+function renderUnsent() {
+  const el = $('#unsent');
+  if (!state.unsent.length) { el.innerHTML = ''; return; }
+  const short = v => { const t = JSON.stringify(v); return t.length > 70 ? t.slice(0, 67) + '…' : t; };
+  el.innerHTML = `<div class="notice"><b style="color:var(--bad)">${mofsbuChrome.esc(state.unsentFrom)}
+    has settings this page cannot send</b><br>Saving or submitting from here uses the
+    page's value instead. To run the spec as written, use <code>scripts/run_spec.py</code>.`
+    + state.unsent.map(f => `<div class="mono" style="margin-top:4px">${mofsbuChrome.esc(f.field)}:
+        ${mofsbuChrome.esc(short(f.loaded))} → <b>${mofsbuChrome.esc(short(f.page))}</b></div>`).join('')
+    + '</div>';
+}
+
+function confirmUnsent(action) {
+  if (!state.unsent.length) return true;
+  return confirm(`${state.unsentFrom} has settings this page cannot send `
+    + `(${state.unsent.map(f => f.field).join(', ')}). ${action} without them?`);
 }
 
 function applySpec(spec) {
@@ -657,6 +825,7 @@ function buildSpec() {
 }
 
 $('#saveSpec').onclick = async () => {
+  if (!confirmUnsent('Save')) return;
   try {
     const res = await api('/api/spec', {method: 'POST',
       headers: {'Content-Type': 'application/json'},
@@ -667,16 +836,26 @@ $('#saveSpec').onclick = async () => {
 };
 
 $('#submit').onclick = async () => {
+  if (!confirmUnsent('Submit')) return;
   $('#submitMsg').textContent = 'submitting…';
   try {
-    // The device travels WITH the submission, so the run row records the hardware it was
-    // started under rather than only having it applied to the process.
+    // The compute declaration travels WITH the submission and is stored on the run, so
+    // the run executes with it whatever the page says later (D34).
+    const executor = document.querySelector('input[name=executor]:checked')?.value || 'server';
+    const blank = id => $(id).value === '' ? null : $(id).value;
     const res = await api('/api/runs', {method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({spec: buildSpec(), device: $('#device').value,
-                            workers: +$('#workers').value || 1})});
+      body: JSON.stringify({spec: buildSpec(), ...computeFields(), executor,
+        slurm: executor === 'slurm' ? {partition: $('#partition').value || null,
+          cpus: +$('#slurmCpus').value || null, mem_gb: blank('#slurmMem'),
+          time: blank('#slurmTime')} : null})});
+    const ex = res.executor || {};
+    const where = ex.kind === 'slurm'
+      ? `submitted to Slurm as job ${ex.job_id} (${ex.partition || 'default partition'}, `
+        + `${ex.cpus} CPUs${ex.gpus ? `, ${ex.gpus} card(s)` : ''})`
+      : res.queue_ahead ? `queued behind ${res.queue_ahead} run(s)` : 'executing in this server';
     $('#submitMsg').textContent =
-      `run ${res.run_id} queued — ${res.tasks} tasks · ${res.database} · ${res.device}` +
+      `run ${res.run_id}: ${where} — ${res.tasks} tasks · ${res.database} · ${res.device}` +
       (res.tasks === 0 ? ' (nothing to build — see below)' : '');
     renderDiagnostics(res.diagnostics);
     pollRuns();
@@ -693,7 +872,10 @@ async function pollRuns() {
     const {runs} = await api('/api/runs');
     $('#runs').innerHTML = runs.length ? runs.map(r => `
       <tr><td>${r.id}</td>
-          <td>${r.thread === 'running' ? 'running' : r.status}</td>
+          <td>${r.thread === 'running' ? 'running'
+               : r.status === 'queued' ? (r.executor?.kind === 'slurm'
+                   ? `queued (Slurm job ${r.executor.job_id})`
+                   : `queued #${r.queue_position ?? '?'}`) : r.status}</td>
           <td>${r.n_done}/${r.n_tasks}</td><td>${r.n_rejected}</td>
           <td style="color:${r.n_failed ? 'var(--bad)' : 'inherit'}">${r.n_failed}</td></tr>` +
       (r.diagnostics && r.diagnostics.length ? `<tr><td colspan="5" class="muted">

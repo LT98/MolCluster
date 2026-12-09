@@ -136,6 +136,9 @@ def main(argv: list[str] | None = None) -> int:
                         "with access lines; pass 'info' to get them back")
     p.add_argument("--open", action="store_true",
                    help="open the viewer in a browser once the server is up")
+    p.add_argument("--no-token", action="store_true",
+                   help="serve without the access token. Any account on this machine "
+                        "can then use the server, builder included: development only")
     a = p.parse_args(argv)
 
     if a.list_db:
@@ -191,25 +194,42 @@ def main(argv: list[str] | None = None) -> int:
         print("  no registry was there — created an empty one, ready for a run at /builder")
     print(f"  store={store}")
     print(f"  device={state['device']}  workers={state['workers']}"
+          f"  cpus={state['cpus']} ({state['cpu_source']})"
           f"  ({len(state['devices'])} device(s) visible — change on /builder)")
-    print(f"  → http://{a.host}:{a.port}/         registry viewer (read-only)")
-    print(f"  → http://{a.host}:{a.port}/builder  spec builder")
-    print(f"  → http://{a.host}:{a.port}/runs     run inspector")
+    if state.get("note"):
+        print(f"  queue: {state['note']}")
+
+    # Every account on the machine can reach 127.0.0.1, so the server answers only to
+    # its own user's token (ui/access.py).  The URL carries it once; the browser keeps it.
+    from mofsbu.ui.access import cookie_name, load_or_create_token, token_file
+
+    token = None if a.no_token else load_or_create_token()
+    suffix = f"?token={token}" if token else ""
+    base = f"http://{a.host}:{a.port}"
+    print(f"  → {base}/{suffix}         registry viewer (read-only)")
+    print(f"  → {base}/builder{suffix}  spec builder")
+    print(f"  → {base}/runs{suffix}     run inspector")
+    if token:
+        print(f"  access token: {token_file()} (only this account can read it)")
+    else:
+        print("  NO ACCESS TOKEN: any account on this machine can use this server")
 
     import uvicorn
 
     from mofsbu.ui.app import create_app
 
     if a.open:
-        _open_browser_when_up(a.host, a.port)
+        _open_browser_when_up(a.host, a.port, suffix)
     from mofsbu.config import name_process
     name_process(f"mofsbu-ui:{a.port}")
-    uvicorn.run(create_app(db, store, active), host=a.host, port=a.port,
+    uvicorn.run(create_app(db, store, active, token=token, cookie=cookie_name(a.port)),
+                host=a.host, port=a.port,
                 reload=a.reload, log_level=a.log_level)
     return 0
 
 
-def _open_browser_when_up(host: str, port: int, timeout: float = 30.0) -> None:
+def _open_browser_when_up(host: str, port: int, query: str = "",
+                          timeout: float = 30.0) -> None:
     """Open a browser once the port answers, on a daemon thread.
 
     Polling the port rather than sleeping a fixed second: importing torch or rdkit can
@@ -229,7 +249,7 @@ def _open_browser_when_up(host: str, port: int, timeout: float = 30.0) -> None:
             with _socket.socket() as s:
                 s.settimeout(0.5)
                 if s.connect_ex((target, port)) == 0:
-                    webbrowser.open(f"http://{target}:{port}/")
+                    webbrowser.open(f"http://{target}:{port}/{query}")
                     return
             time.sleep(0.3)
 

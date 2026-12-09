@@ -10,16 +10,10 @@ rather than folklore.
 Degree 1 means *complete one centre's coordination sphere*. Polynuclear and extended
 growth are not submittable from the page.
 
-**The note the page shows is now partly stale, and it is worth correcting.** It reads:
-
-> degree 2+ = polynuclear / extended growth — not implemented, needs M5 (assembly.join)
-> and M6 (multi-centre placer).
-
-M5 landed, and M6 is partway: `join`, `Bridge` and now `MetalMetal` build
-genuine polynuclear products, and `enumerate_constructions` grows onto them. What is still
-missing is `place_multicentre` (M6/S3 — reconciliation where two determinants fix one
-M···M and disagree) and the S7 wiring that makes a polynuclear node extractable and
-storable. So the cap is real, but its stated reason now under-reports what exists.
+The page's note says degree 1 is the only degree it submits and that polynuclear nodes are
+built from a route spec with `scripts/run_spec.py` (below). `join`, `Bridge` and
+`MetalMetal` build polynuclear products; `place_multicentre` (M6/S3) and the S7 wiring that
+makes a polynuclear node extractable and storable are still missing.
 
 ## The S4 work is not directly exposed
 
@@ -65,9 +59,12 @@ that is in the synthesis.
 A v9 spec can carry `routes` — explicit join-by-join constructions, which is how a
 polynuclear node is built from a spec (`assembly/route_steps.py`; the M6/S5 specs in
 `data/reference/spec_m6_s5_*.json` are the worked example). The builder page has no
-control for them and posts `spec_version: 1`, so a spec it submits never has routes, and a
-route spec loaded into the page and resubmitted from it **loses its routes**. Run a route
-spec with `scripts/run_spec.py`. The runs page lists a route task by its name.
+control for them and posts `spec_version: 1`, so a spec it submits never has routes. A route
+spec loaded into the page is flagged — the routes are listed as something the page cannot
+send, and saving or submitting asks first — because resubmitting it from the page drops them.
+Run a route spec with `scripts/run_spec.py`. The same check covers every other field the page
+has no control for: a geometry choice (the salt-study specs), `relax_fmax`/`relax_steps`,
+`relax_dtype`, `max_denticity`, `solvation_media` and the seed. The runs page lists a route task by its name.
 
 ## A spec you submit is never cut; a large one is flagged
 
@@ -181,6 +178,22 @@ The spec's co-ligand and the page's medium are still **chosen separately**, and 
 that they agree — a ladder filled with water can be priced in another continuum. Deriving both
 from one medium named in the spec is decided and not built (`WORKPLAN_energy.md` stage 0), as is
 refusing to price a structure that has no solvated root to compose from.
+
+## Scheduling is by hand
+
+A run goes where you send it (D34); nothing picks hardware or reorders work for you.
+
+- **One run at a time per server.** Runs submitted to the server wait in order of
+  submission. There is no reordering and no priority; stop a queued run and resubmit it to
+  change its place.
+- **Slurm does not schedule the cards here.** The workstation's node declares no GPU GRES,
+  so a Slurm run's card is exported to the job, not reserved: two jobs can be given the same
+  card. Check the card list on the builder page. Configuring GRES (with `ConstrainDevices`)
+  makes Slurm assign them, and the page then says so.
+- **A queued run in a stopped server is not restarted.** It becomes `interrupted` and waits
+  for a resume. A Slurm run is the one that survives a server restart.
+- **No automatic placement.** Nothing chooses between the server and Slurm, a partition, or
+  a card from load; the page shows the load and you choose.
 
 ## Two things that are deliberate, not missing
 

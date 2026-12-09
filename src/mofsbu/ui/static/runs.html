@@ -150,11 +150,36 @@ const statusOf = r =>
   r.thread === 'running' ? 'running'
   : r.liveness && r.liveness.verdict === 'interrupted' ? 'interrupted'
   : r.liveness && r.liveness.verdict === 'unknown' ? r.status + ' (unverified)'
+  : r.status === 'queued' ? queuedAs(r)
   : r.status;
+// Where a queued run waits (D34): its place in this server's queue, or its Slurm job.
+const queuedAs = r =>
+  r.executor && r.executor.kind === 'slurm'
+    ? `queued in Slurm (job ${r.executor.job_id})`
+    : r.queue_position ? `queued #${r.queue_position} in this server` : 'queued';
 // Stopped, and not by anyone's decision — so the way back is offered, not a stop button.
 const isStranded = r =>
   r.status === 'interrupted' ||
   (r.liveness && r.liveness.verdict === 'interrupted' && r.thread !== 'running');
+
+// Who executes the run and with what it was declared to run: the snapshot stored at
+// submit (D34), so it reads the same however the page has been set since.
+function executorLine(r) {
+  const ex = r.executor, c = r.compute;
+  if (!ex && !c) return '';
+  const where = !ex ? '' : ex.kind === 'slurm'
+    ? `Slurm job <span class="mono">${esc(ex.job_id)}</span> · ${esc(ex.partition || 'default')}`
+      + ` · ${esc(ex.cpus)} CPU(s)${ex.mem_gb ? ` · ${esc(ex.mem_gb)} GiB` : ''}`
+      + `${ex.time ? ` · ${esc(ex.time)}` : ''}`
+      + `${ex.gpus ? ` · ${esc(ex.gpus)} card(s), ${ex.gpu_enforced ? 'scheduled by Slurm'
+          : 'card ' + esc(ex.cuda_visible_devices) + ' (not enforced)'}` : ''}`
+      + `${ex.log ? ` · log <span class="mono">${esc(ex.log)}</span>` : ''}`
+    : 'this server';
+  const settings = !c ? '' : Object.entries(c).map(([k, v]) =>
+    `${esc(k.replace('MOFSBU_', '').toLowerCase())}=${esc(v)}`).join(' · ');
+  return `<div class="muted" style="font-size:11.5px">executed by ${where}`
+    + `${settings ? `<br>declared: <span class="mono">${settings}</span>` : ''}</div>`;
+}
 
 // Cheap, order-sensitive digest.  It only has to answer "is this byte-for-byte what I
 // rendered last time"; a collision would cost one skipped repaint, and the manual
@@ -264,8 +289,9 @@ async function render(force){
         ${esc(statusOf(run.run))} ·
         ${esc(run.run.created_at || '')}</span></h1>
     ${run.run.note ? `<div class="muted">${esc(run.run.note)}</div>` : ''}
-    ${run.run.liveness && run.run.liveness.verdict !== 'live'
+    ${run.run.liveness && (run.run.liveness.verdict !== 'live' || run.run.status === 'queued')
       ? `<div class="muted" style="font-size:11.5px">${esc(run.run.liveness.reason)}</div>` : ''}
+    ${executorLine(run.run)}
     ${run.run.device ? `<div class="muted" style="font-size:11.5px">device
       <span class="mono">${esc(run.run.device)}</span>${run.run.workers
         ? ` · ${run.run.workers} worker(s)` : ''}</div>` : ''}

@@ -69,13 +69,23 @@ soft-delete; a real delete is refused (see `registry/api.set_hidden`).
 `GET /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/tasks`,
 `POST /api/runs/{id}/cancel`, `POST /api/runs/{id}/resume`.
 
+**Queued runs (D34).** A run that is planned but not yet executing is `queued`, and the page
+says where: `queued #2 in this server`, or `queued in Slurm (job 81)` with Slurm's reason
+(`Resources`, `Priority`). Under the title each run shows who executes it — this server, or
+the job with its partition, CPUs, memory, time limit, card and log file — and the compute
+settings it was submitted with. A queued run is live while its owner is: the server process
+that queued it, or the job while it is in `squeue`. Waiting a long time does not make it
+stale. Stopping a queued run takes it out of the queue it waits in (`scancel` for a job) and
+closes it as `cancelled` at once, since nothing has started.
+
 **Stop and resume.** *Stop* is cooperative: workers finish the task in hand and stop claiming,
 and the run becomes `cancelled`. If nothing is executing the run — no executor in this server
 and no live worker holding its tasks — there is nobody to notice the flag, so the stop closes
 the run out at once ("stopped — nothing was executing this run") instead of saying *stopping*
 for ever. *Resume* puts the cancelled tasks back in the queue — plus any that failed only
 because the database was busy — and **executes them** with the spec stored on the run, the same
-way a submit does. It will not start a second executor on a run this server is already running,
+way a submit does: queued where the run executed before (this server, or a new Slurm job with
+the same partition, CPUs, memory and time unless the request names others). It will not start a second executor on a run this server is already running,
 or one whose tasks are held by live workers elsewhere. A run from an earlier session (killed
 shell, closed laptop) is resumable the same way: the start-up sweep marks it `interrupted`.
 

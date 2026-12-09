@@ -330,7 +330,9 @@ CREATE TABLE IF NOT EXISTS runs (
     spec_digest TEXT NOT NULL,
     spec_json   TEXT NOT NULL,
     status      TEXT NOT NULL DEFAULT 'pending',
-                    -- pending|running|done|failed|cancelling|cancelled|interrupted
+                    -- pending|queued|running|done|failed|cancelling|cancelled|interrupted
+                    -- `queued` = planned and waiting for the executor `executor_json`
+                    -- names (D34): live while that owner is, `interrupted` once it is not.
                     -- `interrupted` = no process is working on this any more and none
                     -- said so: the shell was closed, the machine slept, the power went.
                     -- Distinct from `cancelled` (asked for) and from `failed` (the work
@@ -355,6 +357,12 @@ CREATE TABLE IF NOT EXISTS runs (
     -- still running.  Stamped at every claim and every completion; NULL on rows written
     -- before the column existed, which is honest rather than back-dated.
     heartbeat_at TEXT,
+    -- D34.  The compute declaration this run executes under, as resolved at submit (the
+    -- MOFSBU_* keys in config.COMPUTE_KEYS), and who executes it: {"kind": "server",
+    -- "owner": "host:pid"} or {"kind": "slurm", "job_id": ...}.  NULL on runs written
+    -- before, or started outside the page, which is honest: none was recorded.
+    compute_json  TEXT,
+    executor_json TEXT,
     created_at  TEXT NOT NULL,
     finished_at TEXT
 );

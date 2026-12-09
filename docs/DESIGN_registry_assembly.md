@@ -824,6 +824,37 @@ coordinates.
   `tests/test_relax_pipeline.py::test_single_precision_relaxations_are_filed_and_reused_apart`,
   `::test_the_proton_couple_is_relaxed_the_runs_way`.
 
+- **D34 (who executes a run, and on what)** **A run carries its hardware as a stored
+  snapshot, waits as `queued` under a named owner, and is executed either by its server, one
+  run at a time, or by a Slurm job.** `runs.compute_json` holds the compute declaration as
+  resolved at submit (`MOFSBU_DEVICE`, `_WORKERS`, `_PROFILE`, `_RELAX_WORKERS`,
+  `_MIN_FREE_RAM_GIB`, `_MIN_FREE_VRAM_GIB`, `_RELAX_MAX_TASKS`); `runs.executor_json` names
+  who executes it: `{"kind": "server", "owner": "host:pid"}` or `{"kind": "slurm",
+  "job_id": …, "partition": …, "cpus": …, "mem_gb": …, "time": …, "gpus": …}`. Both are
+  NULL on runs written before, which is honest. **Status `queued`** = planned, tasks
+  pending, waiting for that owner. `run_liveness` treats it as live while the owner is: a
+  server pid alive on this host, or the job still in `squeue` (unknown if `squeue` cannot be
+  asked, which a sweep treats as live). An owner that is gone makes it `interrupted`, so it
+  is resumed like any other; a restarted server never starts a queued run on its own.
+  **A server executes one run at a time, first come first served**, and the executing run
+  owns the compute environment keys for its length: a declaration made on the page
+  meanwhile is held and applied when the run ends, so it reaches the next run and never one
+  already going (a respawned relax worker re-reads the device). **A Slurm run** is planned
+  in the server, then executed by `scripts/run_spec.py --execute-run ID` inside an `sbatch`
+  job with the snapshot as its environment; its workers are sized from the allocation
+  (`config.usable_cpus`, #103). Cards: `--gres=gpu:N` where the node declares GRES;
+  otherwise the chosen card is exported as `CUDA_VISIBLE_DEVICES` and Slurm does not
+  enforce it, which the page says. Alternatives: (1) the declaration stays process-wide and
+  runs overlap (before) — rejected, a change on the page reached runs already going and two
+  runs shared cards and cores unannounced; (2) every server run in its own subprocess with
+  its own environment — isolates by construction, but breaks the laptop rule of no
+  subprocesses (ground rule 8), costs a full import per run, and takes the in-process
+  execution the test suite substitutes backends into; (3) the snapshot passed explicitly
+  through every config reader, parent and children — exact, but touches every reader of
+  seven variables for no gain over owning the keys while one run executes. One job per
+  run, not one per worker: the run's pool lives inside one allocation, so Slurm sees one
+  unit and `sq` lists it as `mofsbu-run:ID`. Tests: `tests/test_run_queue.py`.
+
 Every entry above is locked and has a test that fails if it is reversed. Revision
 history — how each one was argued and what it cost — is in
 [`archive/DESIGN_history.md`](archive/DESIGN_history.md).

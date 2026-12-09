@@ -36,7 +36,7 @@ def _declarations_do_not_outlive_their_test():
     import os
 
     before = {k: v for k, v in os.environ.items() if k.startswith("MOFSBU_")}
-    for key in ("MOFSBU_PROFILE", "MOFSBU_WORKERS"):
+    for key in ("MOFSBU_PROFILE", "MOFSBU_WORKERS", "MOFSBU_MAX_WORKERS"):
         os.environ.pop(key, None)
     yield
     for key in [k for k in os.environ if k.startswith("MOFSBU_")]:

@@ -310,6 +310,70 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
+- *(rev 81)* **Hardware and scheduling by hand from the page: per-run settings, a run
+  queue, and Slurm jobs (D34, part of #103, #110, PR #111).** A GUI-only user could pick a
+  device and a worker count, nothing else, and nothing could be scheduled: a submit started
+  at once, two submits shared cards and cores, and a change on the page reached runs already
+  going (the declaration was process-wide, and a respawned relax worker re-read it). Built:
+  (1) the builder's hardware panel gains the four settings that were environment-only
+  (relax-only workers, free-RAM and free-GPU-memory floors, relax recycling), checked whole
+  before any is applied, and lists every card with its memory, load and processes from
+  `nvidia-smi`, for choosing by hand; (2) a run stores the declaration it was submitted with
+  (`runs.compute_json`) and executes under it, the executing run owning the compute
+  environment keys while a page change is held for the next run; (3) a server executes one
+  run at a time, first come first served, a waiting run `queued` under the server's
+  `host:pid` (`runs.executor_json`); (4) a run can be submitted as a Slurm job (partition,
+  CPUs, memory, time limit), preselected where a queue exists, executed by
+  `scripts/run_spec.py --execute-run ID` with the snapshot as its environment, named
+  `mofsbu-run:ID` in `squeue`/`sq`. `run_liveness` judges a queued run by its owner — a live
+  server pid or a job still in `squeue` — so waiting, however long, is never swept as
+  stale; an owner that is gone makes it `interrupted`, never restarted on its own. Cancel
+  takes a queued run out of its queue (`scancel` for a job). Measured on the workstation: a
+  14-task construct run submitted from the API to the `debug` partition with 2 CPUs ran as
+  job 80, sized its workers from the allocation (`cpus=2 (slurm-allocation)`), and closed
+  `done`; two server runs queued as executing and `queued #1`, and cancelling both closed
+  the queued one at once and stopped the running one cooperatively. Found while building
+  it: #110, `relabel_all` updating rows while its SELECT was still open, so a commit from
+  another connection failed it with `database is locked` and rolled back the run's
+  `finish_run` (an intermittent failure of a resume test); it now reads first and writes in
+  one `executemany`, and executors close a run out in a write of its own. Also: Slurm does
+  not schedule the cards on this node (no GRES), so a Slurm run's card is exported and not
+  enforced, which the page states; the earlier advice to start the GUI server itself as a
+  Slurm job is superseded — the server can stay light and send runs as jobs.
+
+- *(rev 80)* **A GUI server one of several users can run on the workstation (part of #103, #109, PR #111).**
+  The workstation is getting a second user who works only in the GUI, and five things
+  assumed one user. (1) Workers were sized from `os.cpu_count()`, so a server in a Slurm job
+  or under `taskset` still planned 127 workers and divided OpenMP threads over 128 CPUs.
+  `config.usable_cpus()` reads the affinity mask instead and names its source
+  (`slurm-allocation`, `affinity`, `cpu_count`); `max_workers` and `finalise_env` use it, so
+  the per-worker thread limits #106 sets at spawn now divide the CPUs actually allowed.
+  Measured: under `taskset -c 0-15,64-79`, 32 CPUs and 31 workers; in `srun -c 8`, 8 and 8.
+  `MOFSBU_MAX_WORKERS` is a ceiling the launcher sets, enforced on `/api/compute` and on
+  submit; the page shows the usable CPUs, warns above them, and says when the server runs
+  outside the machine's Slurm queue. Still open in #103: the run record does not store where
+  the count came from, and there is no submit-through-`sbatch` option. (2) The builder's
+  library wrote into the tracked `data/reference/molecule_library.json`; saves and deletes
+  now go to `<data root>/molecule_library.json`, the reference file is read-only from the
+  page, and a delete asks first. (3) `127.0.0.1` is reachable from every account, and the
+  builder writes (queues runs, switches the whole app's database), so the launcher now
+  gates every request on a per-user token (`ui/access.py`, `~/.config/mofsbu/ui-token`,
+  0600): printed once in the URL, then a per-port cookie; `X-Mofsbu-Token` for scripts;
+  `--no-token` for development. `create_app` without a token is unchanged, so tests and
+  scripts are not affected. (4) The page now says a run is tied to its server, and the
+  degree note no longer says `join` is missing. (5) A loaded spec is compared, through
+  `BuildSpec`, with what the page would send (`POST /api/spec/unsent`), and the fields it
+  would drop are listed before a save or submit. Building it turned up more than routes:
+  the four salt-study specs lose their `geometries` choice when resubmitted from the page,
+  the M6/S5 specs lose `relax_fmax`/`relax_steps`, and #108's `relax_dtype` has no control.
+  Also found: a `MOFSBU_DEVICE` exported in a shell profile (`cuda:0,cuda:1` here) reaches
+  any server started from that shell, so a launcher that restricts a user to one card must
+  pass `--device` explicitly. And #109, fixed here: `pin_env` wrote a relax worker's logical
+  card index straight into its `CUDA_VISIBLE_DEVICES`, so under a parent mask (a launcher's
+  `CUDA_VISIBLE_DEVICES=1`, a Slurm GPU allocation, `mcgate`'s own test environment) the
+  worker ran on the machine's card 0 and recorded it. It now maps the index through the
+  parent's mask and refuses a card outside it; the method row's device label is unchanged.
+
 - *(rev 79)* **Single-precision relaxation, opt-in (D33, PR #108).** Relaxations are 94% of a run's wall
   time, and one relax process per card already keeps the card 88% busy (a second adds 4%),
   so the lever is the cost per relaxation. MACE ran in double precision, which these cards do
