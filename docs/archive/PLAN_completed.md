@@ -311,7 +311,7 @@ Newest first. A revision line is the record of one landed change: what was wrong
 built, and what the building turned up that the diagnosis had not.
 
 - *(rev 81)* **Hardware and scheduling by hand from the page: per-run settings, a run
-  queue, and Slurm jobs (D34, part of #103, #110, PR #TBD).** A GUI-only user could pick a
+  queue, and Slurm jobs (D34, part of #103, #110, PR #111).** A GUI-only user could pick a
   device and a worker count, nothing else, and nothing could be scheduled: a submit started
   at once, two submits shared cards and cores, and a change on the page reached runs already
   going (the declaration was process-wide, and a respawned relax worker re-read it). Built:
@@ -341,7 +341,7 @@ built, and what the building turned up that the diagnosis had not.
   enforced, which the page states; the earlier advice to start the GUI server itself as a
   Slurm job is superseded — the server can stay light and send runs as jobs.
 
-- *(rev 80)* **A GUI server one of several users can run on the workstation (part of #103, #109, PR #TBD).**
+- *(rev 80)* **A GUI server one of several users can run on the workstation (part of #103, #109, PR #111).**
   The workstation is getting a second user who works only in the GUI, and five things
   assumed one user. (1) Workers were sized from `os.cpu_count()`, so a server in a Slurm job
   or under `taskset` still planned 127 workers and divided OpenMP threads over 128 CPUs.
