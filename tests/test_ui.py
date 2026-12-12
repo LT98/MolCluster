@@ -665,3 +665,22 @@ def test_the_stamp_needs_no_registry(tmp_path):
 def test_every_page_has_a_slot_for_the_stamp(client, page):
     """`chrome.js` appends it to `.appbar-right`; a page without one shows no version."""
     assert 'class="appbar-right"' in client.get(page).text
+
+
+def test_a_search_finds_structures_by_the_name_a_fragment_is_given(tmp_path):
+    """#53: `tHQ` is what the page shows, so searching it must find the structures that
+    contain the fragment it names, through that fragment's identity, not the label text."""
+    from mofsbu.registry import Registry, alias_fragment
+
+    db, store = tmp_path / "r.db", tmp_path / "store"
+    seed(db, store, n=40)
+    with Registry(db, BlobStore(store)) as reg:
+        frag, n_with = reg.conn.execute(
+            "SELECT fragment_l1, COUNT(DISTINCT structure_id) FROM structure_fragments "
+            "GROUP BY fragment_l1 ORDER BY 2 DESC LIMIT 1").fetchone()
+        alias_fragment(reg, frag, "zzLigandName", source="test")
+        reg.conn.commit()
+    client = TestClient(create_app(db, store))
+    assert total(client, q="zzLigandName") == n_with
+    assert total(client, q="zzligand") == n_with                 # LIKE: part, any case
+    assert total(client, q="noSuchName") == 0

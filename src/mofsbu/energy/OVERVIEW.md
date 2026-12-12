@@ -59,7 +59,7 @@ well when the public surface changes.
 
 `*` = re-exported from the package root. *Used by* lists importers in `src/` and `scripts/` outside this package; blank = internal or tests only.
 
-### `backends` (833 lines)
+### `backends` (869 lines)
 
 Energy backends behind one protocol (M7).
 

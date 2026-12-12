@@ -2211,7 +2211,8 @@ def _worker_process(db_path: str, store_path: str, spec_json: str, run_id: int,
     # (D33) needs a fixed workspace, read once when CUDA starts.  Harmless otherwise.
     from mofsbu.energy.relax import CUBLAS_DETERMINISTIC
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", CUBLAS_DETERMINISTIC)
-    from mofsbu.config import name_process, relax_max_tasks
+    from mofsbu.config import name_process, quiet_third_party_warnings, relax_max_tasks
+    quiet_third_party_warnings()
     from mofsbu.registry import BlobStore
 
     role = {RELAX_KINDS: "relax", FINALISE_KINDS: "finalise"}.get(tuple(kinds or ()), "build")

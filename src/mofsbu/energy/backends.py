@@ -462,8 +462,38 @@ _CALCULATORS: dict[tuple, Any] = {}
 def _shared_calculator(key: tuple, build: Callable[[], Any]) -> Any:
     calc = _CALCULATORS.get(key)
     if calc is None:
-        calc = _CALCULATORS[key] = build()
+        calc = _CALCULATORS[key] = _load_mace_checkpoint(build)
     return calc
+
+
+#: Set by `mace` on import so its checkpoints load under torch >= 2.6, and process-wide:
+#: every later `torch.load` would then unpickle arbitrary code, with a warning each time.
+_UNSAFE_LOAD_VAR = "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"
+
+
+def _load_mace_checkpoint(build: Callable[[], Any]) -> Any:
+    """Run `build` with `weights_only=False` given to exactly its `torch.load` calls (#96).
+
+    A MACE checkpoint is a pickled `nn.Module`, so it cannot load with `weights_only=True`.
+    The checkpoint is MACE's own foundation model.  The variable MACE set is removed, so
+    every other `torch.load` in the process keeps torch's safe default.
+    """
+    import os
+
+    import torch
+
+    os.environ.pop(_UNSAFE_LOAD_VAR, None)
+    real_load = torch.load
+
+    def load(*args: Any, **kwargs: Any) -> Any:
+        kwargs.setdefault("weights_only", False)
+        return real_load(*args, **kwargs)
+
+    torch.load = load
+    try:
+        return build()
+    finally:
+        torch.load = real_load
 
 
 class MACEBackend(_Base):
@@ -557,6 +587,9 @@ class MACEBackend(_Base):
         if self._calc_cache is None:
             from mace import calculators
 
+            from mofsbu.config import quiet_third_party_warnings
+
+            quiet_third_party_warnings()            # after MACE's imports (#94)
             factory = getattr(calculators, self.loader, None)
             if factory is None:                     # pragma: no cover - guarded by available()
                 raise EnergyBackendUnavailable(
@@ -718,6 +751,9 @@ class MACEMHBackend(MACEBackend):
         if self._calc_cache is None:
             from mace.calculators import mace_mp
 
+            from mofsbu.config import quiet_third_party_warnings
+
+            quiet_third_party_warnings()            # after MACE's imports (#94)
             self._calc_cache = _shared_calculator(
                 ("mace_mp", self.model, self.device, self.default_dtype, self.head),
                 lambda: mace_mp(model=self.model, device=self.device,

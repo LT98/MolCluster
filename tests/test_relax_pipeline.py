@@ -10,6 +10,8 @@ no quantum chemistry stack as on the workstation.
 """
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from mofsbu._types import Fidelity
@@ -495,3 +497,73 @@ def test_relaxation_is_live_while_any_relax_task_is_open(reg):
     assert _relax_live(reg, rid)
     reg.conn.execute("UPDATE tasks SET status='done' WHERE id=?", (tid,))
     assert not _relax_live(reg, rid)
+
+
+def test_only_the_known_third_party_warnings_are_silenced():
+    """#94: the TorchScript deprecation is filtered by its text; any other warning shows."""
+    import warnings
+
+    from mofsbu.config import quiet_third_party_warnings
+
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        quiet_third_party_warnings()
+        warnings.warn("`torch.jit.load` is deprecated. Please switch to `torch.export`.",
+                      DeprecationWarning, stacklevel=1)
+        warnings.warn("`torch.jit.script` is deprecated. Please switch to `torch.compile`.",
+                      DeprecationWarning, stacklevel=1)
+        warnings.warn("something this project has not seen before", DeprecationWarning,
+                      stacklevel=1)
+    assert [str(w.message) for w in seen] == ["something this project has not seen before"]
+
+
+def test_a_mace_checkpoint_load_is_the_only_unsafe_load(tmp_path, monkeypatch):
+    """#96: the build gets `weights_only=False`; MACE's process-wide variable is removed,
+    so a later `torch.load` of a pickled object is refused again by torch's safe default."""
+    import pickle
+    import warnings
+    from collections import OrderedDict
+
+    torch = pytest.importorskip("torch")
+    from mofsbu.energy.backends import _load_mace_checkpoint
+
+    path = tmp_path / "pickled.pt"
+    torch.save(_Pickled(3), path)
+    monkeypatch.setenv("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")      # what `import mace` does
+    real = torch.load
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        loaded = _load_mace_checkpoint(lambda: torch.load(path, map_location="cpu"))
+    assert loaded.n == 3 and not seen
+    assert "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD" not in os.environ and torch.load is real
+    with pytest.raises(pickle.UnpicklingError):
+        torch.load(path, map_location="cpu")
+    torch.save(OrderedDict(w=torch.zeros(2)), path)                   # plain weights still load
+    assert torch.load(path, map_location="cpu")["w"].shape == (2,)
+
+
+class _Pickled:
+    """Stands in for a pickled `nn.Module`: a class `weights_only=True` will not unpickle."""
+
+    def __init__(self, n: int) -> None:
+        self.n = n
+
+
+def test_the_filter_wins_again_after_a_library_installs_a_catch_all():
+    """`cuequivariance_ops_torch` calls `warnings.simplefilter("once")` on import, ahead of
+    every filter set before it; re-applying the known filters puts them back in front."""
+    import warnings
+
+    from mofsbu.config import quiet_third_party_warnings
+
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        quiet_third_party_warnings()
+        warnings.simplefilter("once")                     # what the library does
+        quiet_third_party_warnings()                      # what the MACE backend does next
+        warnings.warn("`torch.jit.load` is deprecated. Please switch to `torch.export`.",
+                      DeprecationWarning, stacklevel=1)
+        n_filters = len(warnings.filters)
+        quiet_third_party_warnings()                      # idempotent: moved, not duplicated
+        assert len(warnings.filters) == n_filters
+    assert not seen

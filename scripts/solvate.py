@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from mofsbu.config import data_root, store_root                         # noqa: E402
+from mofsbu.config import data_root, quiet_third_party_warnings, store_root  # noqa: E402
 from mofsbu.energy.solvation import MEDIA, correct_registry              # noqa: E402
 from mofsbu.registry import BlobStore, Registry                         # noqa: E402
 
@@ -39,6 +39,7 @@ def _shard(db: str, store: str, medium: str, mine: list[int],
     import os
 
     os.environ.update(env)                    # also set at spawn; this only documents it
+    quiet_third_party_warnings()               # a spawned process inherits no filters
     from mofsbu._types import MofsbuError
     from mofsbu.energy.solvation import correct
 
@@ -80,6 +81,7 @@ def correct_in_parallel(db: Path, store: Path, medium: str, workers: int) -> dic
 
 
 def main(argv: list[str] | None = None) -> int:
+    quiet_third_party_warnings()
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog=__doc__)

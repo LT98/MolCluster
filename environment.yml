@@ -8,7 +8,7 @@ dependencies:
   - pandas
   - rdkit
   - networkx          # WL graph hash (portable L1 primary) + VF2 isomorphism
-  - ase
+  - ase>=3.30        # 3.29 assigns ndarray.shape, deprecated in NumPy 2.5 (#95)
   - tblite-python     # GFN2-xTB backend, cross-platform via conda-forge
   - jupyterlab
   - pytest
@@ -23,3 +23,6 @@ dependencies:
   #   - mace-torch>=0.3.14   # MACE-MP-0 and MACE-OMOL-0 ML energies
   #                          # (>=0.3.14 is what carries the mace_omol loader;
   #                           MOFSBU_ML_MODEL picks between the two)
+  # Version limit to watch (#94; its warning is silenced in config.py):
+  #   torch  — `torch.jit` is deprecated; e3nn 0.4.4 (pinned by mace-torch 0.3.x) needs it,
+  #            so hold torch below the release that removes it until MACE moves on.
