@@ -311,7 +311,7 @@ Newest first. A revision line is the record of one landed change: what was wrong
 built, and what the building turned up that the diagnosis had not.
 
 - *(rev 82)* **Four small fixes: the geometry rows, search by fragment name, the vacancy
-  frame, and third-party warning noise (B17, #53, B11, #94-#96, PR #PR).**
+  frame, and third-party warning noise (B17, #53, B11, #94-#96, PR #114).**
   - *B17.* Picking another geometry left `method` and `converged` describing the first.
     Those two rows now have one writer, `geometryRows`, called by `showGeometry`.
   - *#53.* The free-text search matched formulas only, so `tHQ` or `nitrate` found nothing

@@ -288,7 +288,7 @@ Tracked as [#17](https://github.com/LT98/MolCluster/issues/17).
 
 ## B11
 
-**Fixed (rev 82, PR #PR).** `vacancy_sites` normalises with `_linalg.unit`; a zero-length direction gets the z axis.
+**Fixed (rev 82, PR #114).** `vacancy_sites` normalises with `_linalg.unit`; a zero-length direction gets the z axis.
 
 **`vacancy_sites` normalises by hand, differently from `_linalg.unit`.** `cosmetic` ·
 `sites/model.py`
@@ -389,7 +389,7 @@ does not take effect. The second is smaller and honest; the first is what the fl
 
 ## B17
 
-**Fixed (rev 82, PR #PR).** `method` and `converged` are written by `geometryRows`, called whenever the shown geometry changes.
+**Fixed (rev 82, PR #114).** `method` and `converged` are written by `geometryRows`, called whenever the shown geometry changes.
 
 **Changing the geometry leaves the detail panel showing the previous one's method.**
 `honesty` · `ui/static/index.html`
