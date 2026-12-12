@@ -143,3 +143,18 @@ def test_ammonium_keeps_its_charge_on_the_nitrogen():
     assert nh4.localised_charge() == 1 and nh4.net_charge() == 1
     thq = from_smiles(THQ, multiplicity=1, name="thq")
     assert thq.localised_charge() == 0
+
+
+def test_a_vacancy_frame_is_always_a_unit_frame():
+    """B11: `vacancy_sites` normalises with `_linalg.unit`, so a real direction gives the same
+    frame as before and a zero-length one gets a valid axis instead of a zero vector."""
+    import numpy as np
+
+    from mofsbu.sites.model import vacancy_sites
+
+    real, zero = vacancy_sites(0, [0.0, 0.0, 0.0], [[0.0, 2.0, 0.0], [0.0, 0.0, 0.0]])
+    assert real.frame["axis"] == [0.0, 1.0, 0.0]
+    assert real.frame["ref"] == [0.0, 0.0, -1.0]
+    for site in (real, zero):
+        for key in ("axis", "ref"):
+            assert np.linalg.norm(site.frame[key]) == pytest.approx(1.0)

@@ -27,7 +27,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from mofsbu.config import data_root, machine_profile, max_workers      # noqa: E402
+from mofsbu.config import (                                             # noqa: E402
+    data_root, machine_profile, max_workers, quiet_third_party_warnings,
+)
 from mofsbu.registry import BlobStore, Registry, find                  # noqa: E402
 from mofsbu.registry.jobs import iter_tasks                            # noqa: E402
 from mofsbu.runner import run                                          # noqa: E402
@@ -35,6 +37,7 @@ from mofsbu.spec import BuildSpec                                      # noqa: E
 
 
 def main(argv: list[str] | None = None) -> int:
+    quiet_third_party_warnings()
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog=__doc__)

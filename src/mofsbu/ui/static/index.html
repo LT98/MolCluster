@@ -891,6 +891,21 @@ function renderDetail(){
   $("d-hash").textContent = short(s.l1_graph_hash);
   $("copy-hash").onclick = () => copyText(s.l1_graph_hash, "L1 hash");
 
+  const props = [
+    ["L0", s.l0_composition], ["formula", s.formula], ["metals", metalsOf(s)],
+    ["charge / 2S+1", `${s.net_charge} / ${s.multiplicity}`],
+    ["bridge", s.max_bridge_class], ["M–M", s.has_metal_metal?"yes":"no"],
+    ["dative bonds", s.n_dative_bonds], ["atoms", s.n_atoms],
+    ["best energy", fmtE(s.best_energy)],
+    ["method", "—", "d-method"], ["converged", "—", "d-converged"],   // per geometry (B17)
+    ["donor types", s.donor_types ?? "— (M4)"],
+    ["binding modes", s.binding_modes ?? "— (M5)"],
+    ["open sites", s.n_open_sites ?? "— (M4)"],
+    ["block", s.block_id], ["created", (s.created_at||"").slice(0,10)],
+  ];
+  $("d-props").innerHTML = props.map(([k,v,id]) =>
+    `<dt>${k}</dt><dd${id?` id="${id}"`:""}>${v===null||v===undefined?"—":String(v)}</dd>`).join("");
+  // After the rows exist: selecting a geometry writes its own rows (`geometryRows`).
   const pick = $("geom-pick"); pick.innerHTML = "";
   if(!d.geometries.length){
     pick.innerHTML = '<option>no geometries recorded</option>'; pick.disabled = true;
@@ -908,22 +923,6 @@ function renderDetail(){
     pick.onchange = () => showGeometry(Number(pick.value));
     showGeometry(Number(pick.value));
   }
-  const g = d.geometries.find(x=>String(x.id)===pick.value);
-  const props = [
-    ["L0", s.l0_composition], ["formula", s.formula], ["metals", metalsOf(s)],
-    ["charge / 2S+1", `${s.net_charge} / ${s.multiplicity}`],
-    ["bridge", s.max_bridge_class], ["M–M", s.has_metal_metal?"yes":"no"],
-    ["dative bonds", s.n_dative_bonds], ["atoms", s.n_atoms],
-    ["best energy", fmtE(s.best_energy)],
-    ["method", g ? `${g.code||"?"} ${g.code_version||""} · ${g.method||"?"}` : "—"],
-    ["converged", g ? (g.converged===null?"—":(g.converged?"yes":"no")) : "—"],
-    ["donor types", s.donor_types ?? "— (M4)"],
-    ["binding modes", s.binding_modes ?? "— (M5)"],
-    ["open sites", s.n_open_sites ?? "— (M4)"],
-    ["block", s.block_id], ["created", (s.created_at||"").slice(0,10)],
-  ];
-  $("d-props").innerHTML = props.map(([k,v]) =>
-    `<dt>${k}</dt><dd>${v===null||v===undefined?"—":String(v)}</dd>`).join("");
   $("d-tags").innerHTML = (s.tags||"").split(",").filter(Boolean)
     .map(t=>`<span class="tag">${t}</span>`).join("");
   state.openGroups.clear();          // a new structure's groups start closed
@@ -1089,8 +1088,20 @@ function applyStyle(){
     : {stick:{radius:0.13}, sphere:{scale:0.26}};
   viewer.setStyle({}, st); viewer.render();
 }
+/* The rows that describe ONE geometry, written whenever the shown geometry changes: the
+   one writer for them, so switching from a construct to its relaxation updates the method
+   and convergence beside it (B17). */
+function geometryRows(gid){
+  const g = ((state.detail && state.detail.geometries) || []).find(x => x.id === gid);
+  const m = $("d-method"), c = $("d-converged");
+  if(m) m.textContent = g ? `${g.code||"?"} ${g.code_version||""} · ${g.method||"?"}` : "—";
+  if(c) c.textContent = g ? (g.converged===null||g.converged===undefined ? "—"
+                                                 : (g.converged ? "yes" : "no")) : "—";
+}
+
 async function showGeometry(gid){
   state.geomId = gid;
+  geometryRows(gid);
   const fb = $("viewer-fallback");
   let xyz = state.xyzCache.get(gid);
   if(xyz === undefined){

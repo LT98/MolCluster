@@ -107,6 +107,9 @@ def confirm_compute_settings() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from mofsbu.config import quiet_third_party_warnings
+
+    quiet_third_party_warnings()
     p = argparse.ArgumentParser(prog="python -m mofsbu.ui",
                                 description=__doc__.splitlines()[0])
     p.add_argument("--db", type=Path, default=None,

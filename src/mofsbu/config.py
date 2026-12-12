@@ -20,6 +20,32 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+#: Third-party warnings this project knows about and cannot act on, matched by their exact
+#: text.  Each prints once per process and once per worker, so a many-worker run opened
+#: with a wall of them and buried anything else.
+KNOWN_THIRD_PARTY_WARNINGS = (
+    # e3nn 0.4.4, pinned exactly by mace-torch (0.3.17 too), builds and reloads its modules
+    # as TorchScript (#94).  Only an upstream release can fix it; environment.yml notes the
+    # torch limit to watch.
+    (DeprecationWarning, r"`torch\.jit\.(script|load|save|trace)` is deprecated"),
+)
+
+
+def quiet_third_party_warnings() -> None:
+    """Silence exactly `KNOWN_THIRD_PARTY_WARNINGS`; every other warning still prints.
+
+    Called at process start by the CLI entry points, the viewer and every spawned worker
+    (a spawned process does not inherit warning filters), and again by the MACE backend
+    after it imports MACE: `cuequivariance_ops_torch` calls `warnings.simplefilter("once")`
+    on import, a catch-all put in front of every filter installed before it.  Re-applying
+    moves these back in front (an identical filter is moved, not duplicated).
+    """
+    import warnings
+
+    for category, pattern in KNOWN_THIRD_PARTY_WARNINGS:
+        warnings.filterwarnings("ignore", message=pattern, category=category)
+
+
 def data_root() -> Path:
     root = Path(os.environ.get("MOFSBU_DATA") or REPO_ROOT / "data")
     root.mkdir(parents=True, exist_ok=True)
