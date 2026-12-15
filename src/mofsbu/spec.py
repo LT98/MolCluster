@@ -146,7 +146,7 @@ class MetalSpec:
     `spin_class` — nothing kept it in sync, so a Cu(II) `MetalSpec` silently carried a
     singlet (d9 has one unpaired electron; no singlet is reachable) until MACE-OMOL-0
     started checking.  The complex's multiplicity is now DERIVED from `spin_class` at
-    build time (`runner.execute`, via `energy.backends.spin_class_multiplicity`), the
+    build time (`runner.execute`, via `electrons.spin_class_multiplicity`), the
     same way `high_spin_multiplicity` already was for a bare ion — stated once, as a
     spin class, not copied around as a number that can go stale.
     """

@@ -310,6 +310,23 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
+- *(rev 85)* **`energy/backends.py` split by responsibility, no behaviour change (PR #PR).**
+  The 861-line module held five jobs: electron counting, the result types and protocol, four
+  backend families, the MACE calculator cache, and the registry. Assembly imported it to count
+  electrons, and `dft.py` reached back into it through five function-local imports, with a
+  `# noqa: E402` import at the bottom of `backends.py` closing the cycle. Now:
+  `mofsbu/electrons.py` (spin and electron counts; it imports nothing from assembly or energy),
+  `energy/base.py` (results, protocol, `_Base`, and `optimise`, the seam for another optimiser),
+  `energy/null.py`, `energy/xtb.py`, `energy/mace.py` (one `_calculator` built from a
+  `_loader_kwargs` hook, which MACE-MH overrides for its head instead of duplicating the
+  method), and `energy/backends.py` as the registry, re-exporting the names scripts and tests
+  import. Every backend's `relax` defaults to `DEFAULT_RELAX_FMAX` / `DEFAULT_RELAX_STEPS`
+  (MACE had a literal 0.05, all had a 250-step cap); every direct caller passes its own steps,
+  so nothing changes. Checked: on water and two Cu–ATF species, across Null, xTB (gas and
+  ALPB), MACE-OMOL-0, MP-0, MH and POLAR-S, the method rows, step counts and coordinates are
+  identical before and after, and energies agree within 1.3e-12 eV. Building it turned up that
+  the descriptors package was the wrong home for electron counting: its `__init__` loads the
+  sites layer and RDKit (~180 ms), which every energy import would then pay.
 - *(rev 84)* **Command-line runs go to Slurm too (`run_spec.py --slurm`), and GPU work
   can be a Slurm job (review follow-up, PR #116).** Only the builder page could submit a run
   to Slurm; a spec run from a shell executed in that shell, invisible to the queue the QE

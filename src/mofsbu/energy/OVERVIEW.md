@@ -8,8 +8,9 @@ computed, not *how* this package serves it.
 
 Two halves, kept apart on purpose:
 
-- **Producing numbers** (`backends`, `dft`, `relax`): run a backend, return an
-  `EnergyResult`/`RelaxResult` carrying the `MethodSpec` that made it.
+- **Producing numbers** (`base`, `null`, `xtb`, `mace`, `dft`, `relax`): run a backend,
+  return an `EnergyResult`/`RelaxResult` carrying the `MethodSpec` that made it. `backends`
+  is only the registry that picks one. Electron counting is `mofsbu.electrons`.
 - **Deciding which numbers may be subtracted** (`reference`, `routes`): reaction-balanced
   energies that refuse rather than approximate.
 - Also: `protons` (protomer couples as priced edges), `solvation` (continuum corrections
@@ -61,30 +62,25 @@ well when the public surface changes.
 
 ### `backends`
 
-Energy backends behind one protocol (M7).
+Which backend serves which request: the registry, and the names callers import.
+
+| Name | Does | Used by |
+|---|---|---|
+| `ml_backend_key(ml_model) -> str`* | Which ML backend a request means: the one named, else the one declared. |  |
+| `get_backend(name, **kwargs) -> EnergyBackend`* | A backend by its registry key (`xtb`, `mace_omol`, `dft`, ...); unknown keys raise. | `runner`, `scripts/compare_relaxers.py`, `scripts/dft_arbitrate.py`, `scripts/dft_reopt.py`, `scripts/funnel_eval.py` |
+| `backend_for(fidelity, *, ml_model, **kwargs) -> EnergyBackend`* | The backend that produces geometries at this rung, or a reason why not. | `runner` |
+| `available_backends() -> dict[str, bool]`* | What this machine can actually run. The UI reads this rather than guessing. |  |
+
+### `base`
+
+What every energy backend shares: result types, the protocol, the base class, the optimiser.
 
 | Name | Does | Used by |
 |---|---|---|
 | `class EnergyResult`* | One energy, with the thing that produced it attached. Ground rule 3. |  |
 | `class RelaxResult`* | A relaxation: the moved coordinates AND the energy they belong to. |  |
 | `class EnergyBackend`* | One interface for xTB, an MLIP, and the test double. |  |
-| `d_electrons(symbol, charge) -> int`* | d-count for a transition-metal ion. Raises for anything else. | `scripts/build_metal_descriptors.py` |
-| `high_spin_multiplicity(symbol, charge) -> int`* | Maximum-multiplicity ground state for a d-block ion: 2S+1 with S = unpaired/2. | `scripts/regress_m7.py` |
-| `minimal_multiplicity(symbols, charge) -> int`* | Singlet if the electron count is even, doublet if odd. |  |
-| `spin_class_multiplicity(symbol, charge, spin_class) -> int`* | Route a stated `spin_class` to the ion's own multiplicity. | `assembly.construct`, `runner`, `scripts/build.py` |
-| `combined_multiplicity(*multiplicities) -> int`* | Total multiplicity of independent centres: unpaired electrons add, multiplicities don't. | `assembly.join`, `runner`, `scripts/build.py` |
-| `electron_count(symbols, charge) -> int` | Total electrons: the sum of atomic numbers minus the net charge. |  |
-| `check_spin(symbols, charge, multiplicity) -> None`* | A multiplicity has to be reachable from the electron count. |  |
-| `class NullBackend`* | A deterministic, deliberately non-physical backend for tests. |  |
-| `class XTBBackend`* | GFN2-xTB through tblite's ASE calculator. | `scripts/regress_m7.py` |
-| `class MACEBackend`* | MACE-MP-0, a universal MLIP — fast, and blind to charge and spin. |  |
-| `class MACEOmolBackend`* | MACE-OMOL-0 — the same architecture, trained on OMol25, and NOT charge-blind. |  |
-| `class MACEMHBackend` | MACE-MH-1, a multi-head foundation model; one head per level of theory. |  |
-| `class MACEPolarBackend` | MACE-POLAR-1: explicit long-range electrostatics, given total charge and spin. |  |
-| `ml_backend_key(ml_model) -> str`* | Which ML backend a request means: the one named, else the one declared. |  |
-| `get_backend(name, **kwargs) -> EnergyBackend`* | A backend by its registry key (`xtb`, `mace_omol`, `dft`, ...); unknown keys raise. | `runner`, `scripts/compare_relaxers.py`, `scripts/dft_arbitrate.py`, `scripts/dft_reopt.py`, `scripts/funnel_eval.py` |
-| `backend_for(fidelity, *, ml_model, **kwargs) -> EnergyBackend`* | The backend that produces geometries at this rung, or a reason why not. | `runner` |
-| `available_backends() -> dict[str, bool]`* | What this machine can actually run. The UI reads this rather than guessing. |  |
+| `optimise(backend, atoms, symbols, charge, multiplicity, solvent, fmax, steps, on_step, *, optimizer) -> RelaxResult` | Relax `atoms` (calculator attached) with a named optimiser; shared by every ASE backend. |  |
 
 ### `dft`
 
@@ -97,6 +93,25 @@ DFT through GPU4PySCF — the `Fidelity.DFT` rung (WORKPLAN_energy E4, stage 5b/
 | `class DFTBackend` | Kohn–Sham DFT on GPU4PySCF behind the `EnergyBackend` protocol. | `scripts/dft_arbitrate.py`, `scripts/dft_reopt.py` |
 | `expected_unpaired(symbol, oxidation_state, spin_class) -> int` | Unpaired d electrons the graph claims for one metal centre. |  |
 | `check_oxidation_state(result, metal_index, expected, *, tol) -> float` | Return the metal's spin population, or raise `OxidationStateMismatch`. |  |
+
+### `mace`
+
+The MACE family: MP-0, OMOL-0, MH-1 and POLAR-1, one shared calculator per process.
+
+| Name | Does | Used by |
+|---|---|---|
+| `class MACEBackend`* | MACE-MP-0, a universal MLIP — fast, and blind to charge and spin. |  |
+| `class MACEOmolBackend`* | MACE-OMOL-0 — the same architecture, trained on OMol25, and NOT charge-blind. |  |
+| `class MACEMHBackend` | MACE-MH-1, a multi-head foundation model; one head per level of theory. |  |
+| `class MACEPolarBackend` | MACE-POLAR-1: explicit long-range electrostatics, given total charge and spin. |  |
+
+### `null`
+
+The null backend: deterministic and deliberately non-physical, for tests.
+
+| Name | Does | Used by |
+|---|---|---|
+| `class NullBackend`* | A deterministic, deliberately non-physical backend for tests. |  |
 
 ### `protons`
 
@@ -163,5 +178,13 @@ Continuum corrections on stored energies — the producer (WORKPLAN_solvation S2
 | `correct(reg, geometry_id, medium) -> Any` | Compute and store the continuum correction for one geometry. Returns the `Put`. | `runner`, `scripts/solvate.py` |
 | `uncorrected(reg, medium, *, min_fidelity) -> list[int]` | Geometries whose converged gas-phase energy has no correction in `medium` yet. | `runner`, `scripts/solvate.py` |
 | `correct_registry(reg, medium, *, min_fidelity, commit_every, limit) -> dict[str, Any]` | Correct every converged gas-phase energy at or above `min_fidelity` that lacks one. | `scripts/solvate.py` |
+
+### `xtb`
+
+GFN2-xTB through tblite, with ALPB solvation.
+
+| Name | Does | Used by |
+|---|---|---|
+| `class XTBBackend`* | GFN2-xTB through tblite's ASE calculator, gas phase or ALPB. | `scripts/regress_m7.py` |
 
 <!-- END GENERATED -->

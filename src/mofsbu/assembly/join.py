@@ -40,7 +40,7 @@ from typing import Any, Sequence
 import numpy as np
 
 from mofsbu._types import AmbiguousSpecError, AtomMap, MofsbuError, NotBuiltYet
-from mofsbu.energy.backends import combined_multiplicity
+from mofsbu.electrons import combined_multiplicity
 from mofsbu.graph._types import EdgeType, TypedGraph
 from mofsbu.geometry.distances import metal_donor_distance, metal_metal_distance
 from mofsbu.geometry.placer import turn_hydroxyl_h
@@ -652,7 +652,7 @@ def _merge_parents(a: BuildingBlock, b: BuildingBlock) -> tuple[TypedGraph, Atom
     if a.graph.multiplicity is None or b.graph.multiplicity is None:
         raise AmbiguousSpecError(
             "a parent has no multiplicity, so the product's is not derivable. Unpaired "
-            "electrons add (energy.backends.combined_multiplicity) and there is no "
+            "electrons add (electrons.combined_multiplicity) and there is no "
             "default that is not a guess about spin state.")
     product.multiplicity = combined_multiplicity(a.graph.multiplicity, b.graph.multiplicity)
     return product, map_a, map_b

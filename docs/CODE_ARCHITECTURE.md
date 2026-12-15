@@ -71,7 +71,10 @@ charge, spin — travels with it in a `methods` row.
 | `geometry/embed.py` | ETKDG + MMFF | ✅ |
 | `geometry/_linalg.py` | Pure rotation/alignment math, one copy. **Two rotation forms on purpose** — matrix and Rodrigues are not bit-identical and frames were built with the latter | ✅ |
 | **energy/** | *How the pieces below combine — screen, select, refine, calibrate — is [`WORKPLAN_energy.md`](WORKPLAN_energy.md); MACE numbers are the screening tier* | |
-| `energy/backends.py` | xTB / MACE-MP-0 / MACE-OMOL-0 / MACE-MH-1 / MACE-POLAR-1 (S/M/L) / DFT / Null behind one protocol. MACE-MH's head and POLAR's size are in the `MethodSpec`; every MH head is charge- and spin-blind, POLAR is given both | ✅ |
+| `energy/backends.py` | The registry: a key or a fidelity rung → a backend (`get_backend`, `backend_for`, `ML_BACKENDS`), and the names scripts and tests import, re-exported | ✅ |
+| `energy/base.py` | What every backend shares: `EnergyResult`, `RelaxResult`, the `EnergyBackend` protocol, `_Base`, and `optimise` (ASE LBFGS today; the seam for another optimiser) | ✅ |
+| `energy/xtb.py`, `energy/null.py` | GFN2-xTB through tblite (gas and ALPB); the deliberately non-physical test backend | ✅ |
+| `energy/mace.py` | MACE-MP-0 / OMOL-0 / MH-1 / POLAR-1 (S/M/L), one shared calculator per process (#104); a loader option is added in one place, `_loader_kwargs`. MH's head and POLAR's size are in the `MethodSpec`; every MH head is charge- and spin-blind, POLAR is given both | ✅ |
 | `energy/dft.py` | `DFTBackend`: GPU4PySCF, the `Fidelity.DFT` rung — single point, geomeTRIC relax, SMD/PCM, Mulliken spin. `check_oxidation_state` raises `oxidation_state_mismatch`. No Hessian (§3a) | ✅ |
 | `energy/relax.py` | `relax_geometry`, `single_point`, `mode_status` | ✅ |
 | `energy/reference.py` | **Refuses bad subtractions** (D17). Balance + isodesmic quality. `charge_separation` blocks in gas, is a caveat in a continuum; `solvent='alpb:water'` (or `'alpb:dmf'`, `energy.solvation.MEDIA`) is met by energies computed in it or by stored corrections, never both (C16–C18) Each check has a `*_for_terms` twin so an equation that is not a row is weighed by the same rules | ✅ |
@@ -96,6 +99,7 @@ charge, spin — travels with it in a `methods` row.
 | `registry/verify.py` | Does every stored row still agree with its recipe? Includes each geometry's link (D30): a wrong one is an error, a missing one stale | ✅ |
 | `registry/recover.py` | B28: links geometries stored before D30 to their graph — match by bonds, relaxations inherit, pulled-back starts only in the stored numbering; coordinates untouched, mis-keyed site states dropped. Run by `scripts/recover_atom_links.py`, dry run by default | ✅ |
 | `naming.py` | Labels are **derived from retrieved rows**, never an input to retrieval | ✅ |
+| `electrons.py` | Electron counts and multiplicities (`check_spin`, `spin_class_multiplicity`, `combined_multiplicity`, d counts); shared by assembly and every energy backend, so it imports nothing from either | ✅ |
 | `ui/` | Read-only viewer + spec builder + run inspector (FastAPI + 3Dmol.js) | ✅ |
 | `slurm.py` | A run executed as a Slurm job (D34): partitions, node load and GRES, job state (cached), `sbatch` with the run's compute snapshot as the job environment, `scancel`. Every queue call goes through `_run` with a timeout | ✅ |
 | `ui/access.py` | The per-user access token: the launcher gates every request on it, because `127.0.0.1` is reachable from every account and the builder writes. `create_app` without a token is ungated (tests, scripts) | ✅ |

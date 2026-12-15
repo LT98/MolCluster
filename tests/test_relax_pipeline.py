@@ -507,7 +507,7 @@ def test_a_mace_checkpoint_load_is_the_only_unsafe_load(tmp_path, monkeypatch):
     from collections import OrderedDict
 
     torch = pytest.importorskip("torch")
-    from mofsbu.energy.backends import _load_mace_checkpoint
+    from mofsbu.energy.mace import _load_mace_checkpoint
 
     path = tmp_path / "pickled.pt"
     torch.save(_Pickled(3), path)

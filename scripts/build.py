@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from mofsbu.config import data_root                                        # noqa: E402
-from mofsbu.energy.backends import (                                       # noqa: E402
+from mofsbu.electrons import (                                             # noqa: E402
     combined_multiplicity, spin_class_multiplicity,
 )
 from mofsbu.geometry.embed import embed_molecule, to_xyz                   # noqa: E402

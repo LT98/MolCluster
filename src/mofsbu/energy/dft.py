@@ -29,6 +29,8 @@ from typing import Any
 import numpy as np
 
 from mofsbu._types import EnergyBackendUnavailable, Fidelity, MethodSpec, MofsbuError, split_medium
+from mofsbu.electrons import check_spin, spin_class_multiplicity
+from mofsbu.energy.base import EnergyResult, RelaxResult, _installed_version
 
 HARTREE_EV = 27.211386245988
 BOHR_ANGSTROM = 0.529177210903
@@ -162,8 +164,6 @@ class DFTBackend:
             raise EnergyBackendUnavailable(f"{self.name} backend: {why}")
 
     def code_version(self) -> str:
-        from mofsbu.energy.backends import _installed_version
-
         return (f"{_installed_version('gpu4pyscf-cuda12x', 'gpu4pyscf-cuda13x', 'gpu4pyscf')}"
                 f"/pyscf-{_installed_version('pyscf')}")
 
@@ -229,8 +229,6 @@ class DFTBackend:
         return mf
 
     def _prepare(self, symbols, positions, charge, multiplicity, solvent):
-        from mofsbu.energy.backends import check_spin
-
         check_spin(list(symbols), charge, multiplicity)
         self._medium(solvent)
         self._require()
@@ -257,8 +255,6 @@ class DFTBackend:
 
     def single_point(self, symbols, positions, *, charge, multiplicity,
                      solvent=None):
-        from mofsbu.energy.backends import EnergyResult
-
         mol, mf = self._prepare(symbols, positions, charge, multiplicity, solvent)
         t0 = time.perf_counter()
         e_tot = float(mf.kernel(dm0=self._guess(mol, multiplicity)))
@@ -278,8 +274,6 @@ class DFTBackend:
         (`backends.OnStep`).
         """
         from pyscf.geomopt.geometric_solver import kernel as geometric_kernel
-
-        from mofsbu.energy.backends import RelaxResult
 
         mol, mf = self._prepare(symbols, positions, charge, multiplicity, solvent)
         mf.kernel(dm0=self._guess(mol, multiplicity))  # each later step starts from the last
@@ -340,8 +334,6 @@ def _analysis(mf, multiplicity: int) -> dict[str, Any]:
 
 def expected_unpaired(symbol: str, oxidation_state: int, spin_class: str) -> int:
     """Unpaired d electrons the graph claims for one metal centre."""
-    from mofsbu.energy.backends import spin_class_multiplicity
-
     return spin_class_multiplicity(symbol, oxidation_state, spin_class) - 1
 
 

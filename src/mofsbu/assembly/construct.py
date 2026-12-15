@@ -118,7 +118,7 @@ def metal_block(symbol: str, oxidation_state: int, *, cn: int,
     oxidation state travels in its own label field.  Writing it twice made this producer
     disagree with `from_rdkit` and `examples.py` about the same species (B12).
     """
-    from mofsbu.energy.backends import spin_class_multiplicity
+    from mofsbu.electrons import spin_class_multiplicity
 
     chosen = resolve_geometry(cn, geometry)
     if multiplicity is None:

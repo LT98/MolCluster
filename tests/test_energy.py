@@ -11,12 +11,15 @@ import pytest
 
 from mofsbu._types import EnergyBackendUnavailable, Fidelity, MethodSpec
 from mofsbu.assembly.join import NotBuiltYet
+from mofsbu.electrons import (
+    check_spin, combined_multiplicity, d_electrons, electron_count, high_spin_multiplicity,
+    minimal_multiplicity, spin_class_multiplicity,
+)
 from mofsbu.energy.backends import (
     ML_BACKENDS, MACEBackend, MACEMHBackend, MACEOmolBackend, MACEPolarBackend, NullBackend,
     XTBBackend,
     available_backends,
-    backend_for, check_spin, combined_multiplicity, d_electrons, electron_count,
-    high_spin_multiplicity, minimal_multiplicity, ml_backend_key, spin_class_multiplicity,
+    backend_for, ml_backend_key,
 )
 from mofsbu.energy.dft import (
     DFTBackend, OxidationStateMismatch, check_oxidation_state, expected_unpaired,
