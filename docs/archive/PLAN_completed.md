@@ -310,6 +310,30 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
+- *(rev 84)* **Command-line runs go to Slurm too (`run_spec.py --slurm`), and GPU work
+  can be a Slurm job (review follow-up, PR #116).** Only the builder page could submit a run
+  to Slurm; a spec run from a shell executed in that shell, invisible to the queue the QE
+  jobs share. `run_spec.py SPEC --db … --slurm --cpus N [--partition --mem-gb --time]` plans
+  the run here and hands it to `slurm.submit_planned`, now shared with the page, with the
+  shell's `MOFSBU_*` settings as its snapshot. Outside the repository: the toolbox's
+  `gpujob` runs any GPU command as a job, and `share/slurm_gpu_gres.sh` declares the two
+  cards as GRES with `ConstrainDevices=yes`. Applying that needs root, so it is the user's
+  step; until then a run's card is pinned by `CUDA_VISIBLE_DEVICES`, as before, and Slurm does
+  not know it is busy. Processes outside Slurm (the desktop, Ollama, a GUI server) stay
+  untracked either way.
+- *(rev 83)* **Relaxations converge to 0.05 eV/Å by default (D35, review P1, PR #116).** The
+  default was 0.20 eV/Å. Measured on 20 relaxed Cu–ATF geometries (MACE-OMOL-0, float64):
+  every one carried imaginary modes and sat a median 11 kcal/mol (2–22) above the minimum it
+  reached at 0.01. At 0.05 the median gap is 2.1 kcal/mol (74% of the drop recovered; one
+  species still 18 short), for a median 97 steps against 20 at 0.20 (0.01: about 276).
+  Spec v13 makes 0.05 the default; older specs migrate to the 0.20 they ran. Building it
+  turned up a reuse hole: with no threshold named, `existing_relaxation` took any finished
+  relaxation, so a tighter default would have been answered with the old loose ones. The
+  payload now always carries the resolved threshold, and reuse needs a relaxation that
+  reached the request or was asked for at least as much and stopped at its step cap. The
+  builder page posts `spec_version` 1, so it names 0.05 itself. Tightening also moved
+  weakly bound ligands: a distance-only bond check flagged changes in 12 of 20 between 0.20
+  and 0.05, not yet confirmed with the pipeline's own connectivity check.
 - *(rev 82)* **Four small fixes: the geometry rows, search by fragment name, the vacancy
   frame, and third-party warning noise (B17, #53, B11, #94-#96, PR #114).**
   - *B17.* Picking another geometry left `method` and `converged` describing the first.
@@ -335,7 +359,6 @@ built, and what the building turned up that the diagnosis had not.
     not hold: `cuequivariance_ops_torch` calls `warnings.simplefilter("once")` on import,
     which puts a catch-all in front of earlier filters, so the MACE backend re-applies the
     filter after importing MACE. `environment.yml` notes the torch limit to watch.
-
 - *(rev 81)* **Hardware and scheduling by hand from the page: per-run settings, a run
   queue, and Slurm jobs (D34, part of #103, #110, PR #111).** A GUI-only user could pick a
   device and a worker count, nothing else, and nothing could be scheduled: a submit started

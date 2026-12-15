@@ -820,6 +820,9 @@ function buildSpec() {
     co_ligand_window: $('#coWindow').value === '' ? null : +$('#coWindow').value,
     run_mode: document.querySelector('input[name=mode]:checked').value,
     ml_model: $('#mlModel').value || null,
+    // Sent explicitly for the same reason: a spec_version 1 spec that names no threshold is
+    // migrated to the 0.20 eV/Å every spec before v13 ran.  This is _types.DEFAULT_RELAX_FMAX.
+    relax_fmax: 0.05,
     note: $('#note').value,
   };
 }

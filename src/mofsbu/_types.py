@@ -14,6 +14,14 @@ from typing import Any, TypeAlias
 
 AtomMap: TypeAlias = dict[int, int]   # parent atom index -> child atom index
 
+#: Relaxation convergence, the largest atomic force in eV/Å.  A spec that names none relaxes
+#: to DEFAULT_RELAX_FMAX; specs written before v13 ran LEGACY_RELAX_FMAX and keep it, so they
+#: replay exactly (review P1, `docs/reports/REVIEW_2026-12.md`).
+DEFAULT_RELAX_FMAX = 0.05
+LEGACY_RELAX_FMAX = 0.20
+#: The step cap a relaxation runs with when its spec names none.
+DEFAULT_RELAX_STEPS = 500
+
 
 class Fidelity(IntEnum):
     """Ordered ladder: how much evidence stands behind a number.

@@ -63,7 +63,14 @@ from mofsbu.sites.model import (
 from mofsbu.sites.protomers import enumerate_protomers
 from mofsbu.sites.state import refresh_state
 from mofsbu.spec import BuildSpec
-from mofsbu._types import EnergyBackendUnavailable, Fidelity, MofsbuError
+from mofsbu._types import (
+    DEFAULT_RELAX_FMAX,
+    DEFAULT_RELAX_STEPS,
+    LEGACY_RELAX_FMAX,
+    EnergyBackendUnavailable,
+    Fidelity,
+    MofsbuError,
+)
 
 @dataclass(frozen=True)
 class Outcome:
@@ -721,7 +728,8 @@ def relax_method_spec(reg: Registry, structure_id: int, target: Fidelity,
 def existing_relaxation(reg: Registry, source_geometry_id: int, target: Fidelity,
                         structure_id: int, solvent: str | None = None,
                         ml_model: str | None = None, *,
-                        fmax: float | None = None, relax_dtype: str = "float64") -> int | None:
+                        fmax: float | None = None, steps: int | None = None,
+                        relax_dtype: str = "float64") -> int | None:
     """The geometry this exact relaxation already produced, or None.
 
     Keyed on (source geometry, method row).  Deliberately NOT on the structure alone:
@@ -757,20 +765,33 @@ def existing_relaxation(reg: Registry, source_geometry_id: int, target: Fidelity
         "structure_id=? AND fidelity=? AND energy IS NOT NULL ORDER BY id",
         (source_geometry_id, mid, structure_id, int(target))).fetchall()
     for row in rows:
-        # A convergence threshold is not part of the method row, so a request for a
-        # tighter one is met only by a relaxation whose recorded final force reaches it.
-        if fmax is None or _relaxed_to(reg, int(row["id"])) <= fmax:
+        # A convergence threshold is not part of the method row, so a request is met by a
+        # relaxation that reached it, or by one asked for at least as much that stopped at
+        # its step cap: the same start and theory would stop there again.
+        if fmax is None:
+            return int(row["id"])
+        reached, asked, cap = _relaxed_to(reg, int(row["id"]))
+        if reached <= fmax or (asked <= fmax and cap >= (steps or DEFAULT_RELAX_STEPS)):
             return int(row["id"])
     return None
 
 
-def _relaxed_to(reg: Registry, geometry_id: int) -> float:
-    """Final max force the relax task recorded for this geometry; inf if none did."""
+def _relaxed_to(reg: Registry, geometry_id: int) -> tuple[float, float, int]:
+    """(final max force reached, threshold asked for, step cap) of this geometry's relax
+    task; (inf, inf, 0) if none recorded it.  A payload without `fmax` was queued before
+    v13, when the default was LEGACY_RELAX_FMAX."""
     row = reg.conn.execute(
-        "SELECT json_extract(detail_json, '$.relax.fmax') AS f FROM tasks "
+        "SELECT json_extract(detail_json, '$.relax.fmax') AS f, "
+        "json_extract(payload_json, '$.fmax') AS asked, "
+        "json_extract(payload_json, '$.steps') AS cap FROM tasks "
         "WHERE kind='relax' AND geometry_id=? AND status='done' ORDER BY id LIMIT 1",
         (geometry_id,)).fetchone()
-    return float("inf") if row is None or row["f"] is None else float(row["f"])
+    if row is None:
+        return float("inf"), float("inf"), 0
+    reached = float("inf") if row["f"] is None else float(row["f"])
+    asked = LEGACY_RELAX_FMAX if row["asked"] is None else float(row["asked"])
+    cap = DEFAULT_RELAX_STEPS if row["cap"] is None else int(row["cap"])
+    return reached, asked, cap
 
 
 def read_xyz(text: str) -> tuple[list[str], list[list[float]]]:
@@ -827,9 +848,11 @@ def _execute_relax(reg: Registry, task, spec: BuildSpec) -> Outcome:
     # existed; None then resolves to the declared default, as it always did.
     ml_model = payload.get("ml_model", spec.ml_model)
     relax_dtype = payload.get("relax_dtype", "float64")      # absent = double, as before v12
+    # A payload without `fmax` was queued before v13, at the then default.
+    fmax = payload.get("fmax", LEGACY_RELAX_FMAX)
     already = existing_relaxation(reg, source_gid, target, structure_id,
-                                  payload.get("solvent"), ml_model, fmax=payload.get("fmax"),
-                                  relax_dtype=relax_dtype)
+                                  payload.get("solvent"), ml_model, fmax=fmax,
+                                  steps=payload.get("steps"), relax_dtype=relax_dtype)
     if already is not None:
         return Outcome(structure_id, already, None, False,
                        {"relax": {"skipped": "already relaxed at this level of theory",
@@ -837,8 +860,8 @@ def _execute_relax(reg: Registry, task, spec: BuildSpec) -> Outcome:
                                   "target": target.name}})
 
     symbols, coords = read_xyz(geometry_xyz(reg, source_gid))
-    conv = {k: v for k, v in (("fmax", payload.get("fmax")),
-                              ("max_steps", payload.get("steps"))) if v is not None}
+    conv = {k: v for k, v in (("fmax", fmax), ("max_steps", payload.get("steps")))
+            if v is not None}
     result = relax_geometry(coords, symbols, charge=int(graph.charge),
                             multiplicity=int(graph.multiplicity), target=target,
                             solvent=payload.get("solvent"), ml_model=ml_model,
@@ -1962,8 +1985,9 @@ def _queue_relax_geometry(reg: Registry, spec: BuildSpec, run_id: int, structure
     if target is None:
         return None
     relax_dtype = spec.relax_dtype if target is Fidelity.ML else "float64"
+    fmax = DEFAULT_RELAX_FMAX if spec.relax_fmax is None else spec.relax_fmax
     reused = existing_relaxation(reg, geometry_id, target, structure_id,
-                                 None, spec.ml_model, fmax=spec.relax_fmax,
+                                 None, spec.ml_model, fmax=fmax, steps=spec.relax_steps,
                                  relax_dtype=relax_dtype)
     if reused is not None:
         # Recorded on the build task, so a run can say how much it did not recompute.
@@ -1976,10 +2000,11 @@ def _queue_relax_geometry(reg: Registry, spec: BuildSpec, run_id: int, structure
     return add_task(reg, run_id, "relax", {
         "structure_id": structure_id, "geometry_id": geometry_id,
         "target": int(target), "solvent": None,
-        # Convergence travels in the payload like the model, and only when the spec sets
-        # it, so a pre-v9 spec queues exactly the payload it always did.
-        **{k: v for k, v in (("fmax", spec.relax_fmax), ("steps", spec.relax_steps))
-           if v is not None},
+        # The threshold always travels in the payload, resolved, so what a relaxation was
+        # asked for is recorded beside what it reached (`_relaxed_to`).  The step cap
+        # travels only when the spec sets it.
+        "fmax": fmax,
+        **({"steps": spec.relax_steps} if spec.relax_steps is not None else {}),
         # Resolved at QUEUE time and carried in the payload, so the theory is fixed by
         # the run rather than by whichever machine happens to claim the task.
         "ml_model": resolve_ml_model(spec) if target is Fidelity.ML else None,

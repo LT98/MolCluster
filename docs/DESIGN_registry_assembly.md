@@ -855,6 +855,23 @@ coordinates.
   run, not one per worker: the run's pool lives inside one allocation, so Slurm sees one
   unit and `sq` lists it as `mofsbu-run:ID`. Tests: `tests/test_run_queue.py`.
 
+- **D35 (how converged a relaxation is) — A spec relaxes to 0.05 eV/Å unless it names a
+  threshold; a spec written before v13 keeps the 0.20 it ran; and a relaxation is reused only
+  for a request it meets.** `_types.DEFAULT_RELAX_FMAX = 0.05`, `LEGACY_RELAX_FMAX = 0.20`.
+  The v12 → v13 migration turns a missing or null `relax_fmax` into 0.20, so an old spec
+  replays exactly; the builder page, which posts `spec_version` 1, names 0.05 itself. Every
+  relax payload carries its resolved threshold (`fmax`), so a relax task records what it was
+  asked for beside what it reached (`detail.relax.fmax`). `existing_relaxation` reuses a
+  relaxation that reached the request, or one asked for at least as tight with at least the
+  step cap that stopped short: the same start and theory stop there again. A payload without
+  `fmax` was queued before v13 and is read as 0.20. Why: at 0.20 the Cu–ATF geometries sat a
+  median 11 kcal/mol above their minimum and all carried imaginary modes; 0.05 recovers a
+  median 74% of that for about 5× the steps (`docs/reports/REVIEW_2026-12.md`, P1). Rejected:
+  (1) changing the default for every spec — old specs would stop replaying; (2) keeping None
+  as "any threshold" in the reuse check — a 0.20 relaxation would answer a 0.05 request.
+  Tests: `tests/test_route_spec.py` (migration, payload, both reuse cases),
+  `tests/test_ui.py::test_the_builder_sends_the_default_relaxation_threshold`.
+
 Every entry above is locked and has a test that fails if it is reversed. Revision
 history — how each one was argued and what it cost — is in
 [`archive/DESIGN_history.md`](archive/DESIGN_history.md).

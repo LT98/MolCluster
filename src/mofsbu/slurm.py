@@ -161,6 +161,22 @@ def job_environment(snapshot: dict[str, str], *, gres: bool,
     return env
 
 
+def submit_planned(reg: Any, db: Path, store: Path, run_id: int, snapshot: dict[str, str],
+                   req: JobRequest) -> dict[str, Any]:
+    """Hand a planned run to Slurm and mark it queued; a refusal closes it as cancelled
+    (resumable) and is raised.  Shared by the page and `run_spec.py --slurm`."""
+    from mofsbu.registry.jobs import finalise_cancel, queue_run, record_compute
+
+    record_compute(reg, run_id, snapshot)
+    try:
+        executor = submit(run_id, db, store, snapshot, req, log_dir=db.parent / "slurm")
+    except SlurmError:
+        finalise_cancel(reg, run_id)
+        raise
+    queue_run(reg, run_id, executor)
+    return executor
+
+
 def submit(run_id: int, db: Path, store: Path, snapshot: dict[str, str],
            req: JobRequest, *, log_dir: Path) -> dict[str, Any]:
     """Submit the run; return what `runs.executor_json` records."""

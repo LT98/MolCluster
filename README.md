@@ -262,6 +262,16 @@ with the run's declaration as its environment, sizes its workers from the alloca
 logs to `<database folder>/slurm/`. Without GPU GRES on the node, the chosen card is exported
 as `CUDA_VISIBLE_DEVICES` and Slurm does not enforce it.
 
+From a shell, the same: plan here, execute as a Slurm job, with the shell's `MOFSBU_*`
+settings as the run's declaration:
+
+    MOFSBU_DEVICE=cuda:0,cuda:1 python scripts/run_spec.py SPEC --db DB --slurm --cpus 16 \
+        [--workers N] [--partition P] [--mem-gb G] [--time 2-00:00:00]
+
+Declaring the cards to Slurm (GRES), so it hands them out and a job sees only its own, is a
+root step: `sudo bash ~/toolbox/share/slurm_gpu_gres.sh` shows the change and `--apply` makes
+it. The toolbox's `gpujob -- CMD` runs any other GPU command as a job.
+
 A worker under a floor leaves its next task **pending** and waits (printing once why), so a
 task that would not fit is never started and failed; another worker, or this one once memory
 frees, takes it. The check is a snapshot before the claim, not a reservation.

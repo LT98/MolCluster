@@ -21,6 +21,7 @@ environment, which the page set from the run's stored snapshot.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -48,6 +49,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--status", action="store_true", help="list every task and its outcome")
     p.add_argument("--execute-run", type=int, metavar="ID", default=None,
                    help="execute run ID, already planned in --db (a Slurm job from the page)")
+    s = p.add_argument_group("Slurm", "plan the run here and execute it as a Slurm job "
+                             "(`mofsbu-run:ID`), with this shell's MOFSBU_* settings")
+    s.add_argument("--slurm", action="store_true", help="submit instead of executing here")
+    s.add_argument("--partition", default=None, help="default: the cluster's default")
+    s.add_argument("--cpus", type=int, default=None,
+                   help="CPUs to ask for (default: the worker count)")
+    s.add_argument("--mem-gb", type=float, default=None)
+    s.add_argument("--time", default=None, help="Slurm time limit, e.g. 2-00:00:00")
     a = p.parse_args(argv)
     if a.execute_run is not None:
         return execute_planned(a.db, a.store, a.execute_run)
@@ -55,6 +64,8 @@ def main(argv: list[str] | None = None) -> int:
         p.error("give a spec file, or --execute-run ID")
 
     spec = BuildSpec.load(a.spec)
+    if a.slurm:
+        return submit_to_slurm(spec, a)
     print(f"spec {a.spec}  digest {spec.digest[:12]}  degree {spec.degree}")
     print(f"  machine profile: {machine_profile()}  workers: "
           f"{a.workers if a.workers is not None else max_workers()}")
@@ -73,6 +84,45 @@ def main(argv: list[str] | None = None) -> int:
         for row in find(reg, limit=200):
             print("   ", row["display_label"])
     return 0 if summary["status"] == "done" else 1
+
+
+def submit_to_slurm(spec: BuildSpec, a: argparse.Namespace) -> int:
+    """Plan the run in --db and hand it to Slurm.  Exit 0 once the job is queued."""
+    from mofsbu import slurm
+    from mofsbu.config import COMPUTE_KEYS, compute_devices
+    from mofsbu.runner import plan
+
+    snapshot = {k: os.environ[k] for k in COMPUTE_KEYS if os.environ.get(k)}
+    workers = a.workers if a.workers is not None else max_workers(snapshot)
+    if a.workers is not None:
+        snapshot["MOFSBU_WORKERS"] = str(a.workers)
+    cpus = a.cpus if a.cpus is not None else workers
+    if workers > cpus:
+        print(f"{workers} workers would share {cpus} CPU(s); ask for at least {workers} "
+              f"CPUs (--cpus) or fewer workers (--workers)")
+        return 2
+    devices = compute_devices(snapshot)
+    req = slurm.JobRequest(partition=a.partition, cpus=cpus, mem_gb=a.mem_gb, time=a.time,
+                           gpus=0 if devices == ["cpu"] else len(devices))
+    with Registry(a.db, BlobStore(a.store)) as reg:
+        reg.migrate("run_spec --slurm")
+        run_id, n_tasks = plan(reg, spec)
+        reg.conn.commit()
+        try:
+            executor = slurm.submit_planned(reg, a.db.resolve(), a.store.resolve(), run_id,
+                                            snapshot, req)
+        except slurm.SlurmError as exc:
+            reg.conn.commit()
+            print(f"run {run_id} was planned ({n_tasks} tasks), but {exc}. It is closed as "
+                  f"cancelled and can be resumed.")
+            return 1
+        reg.conn.commit()
+    gpu = ("enforced by Slurm" if executor.get("gpu_enforced")
+           else f"pinned by CUDA_VISIBLE_DEVICES={executor.get('cuda_visible_devices')}"
+           if req.gpus else "none")
+    print(f"run {run_id}: {n_tasks} tasks, queued as Slurm job {executor['job_id']} "
+          f"({cpus} CPUs, {req.gpus} GPU(s), {gpu}).  Follow it with `sq`.")
+    return 0
 
 
 def execute_planned(db: Path, store: Path, run_id: int) -> int:

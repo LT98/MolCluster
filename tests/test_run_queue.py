@@ -378,3 +378,40 @@ def test_the_job_environment_keeps_the_card_and_drops_the_servers_declaration():
     assert env["CUDA_VISIBLE_DEVICES"] == "0" and env["MOFSBU_DEVICE"] == "cuda"
     assert env["MOFSBU_WORKERS"] == "4" and "MOFSBU_RELAX_MAX_TASKS" not in env
     assert json.loads(json.dumps(env))["PATH"] == "/bin"
+
+
+def test_the_command_line_plans_here_and_queues_the_run_on_slurm(
+        db, stub_plan, fake_slurm, monkeypatch, tmp_path, capsys):
+    """`run_spec.py --slurm`: planned in --db, submitted with this shell's settings, and
+    waiting as `queued` under its job id, as from the page."""
+    import json
+
+    import run_spec
+
+    monkeypatch.setenv("MOFSBU_DEVICE", "cuda:0,cuda:1")
+    spec = tmp_path / "s.json"
+    spec.write_text(json.dumps(SPEC))
+    path, store = db
+    assert run_spec.main([str(spec), "--db", str(path), "--store", str(store), "--slurm",
+                          "--cpus", "8", "--workers", "4", "--partition", "gui"]) == 0
+    argv, env = _sbatch(fake_slurm)
+    assert "-c" in argv and argv[argv.index("-c") + 1] == "8"
+    assert argv[argv.index("-p") + 1] == "gui"
+    assert env["MOFSBU_WORKERS"] == "4"
+    with Registry(path, BlobStore(store)) as reg:
+        row = reg.conn.execute("SELECT status, executor_json FROM runs").fetchone()
+    assert row["status"] == "queued" and json.loads(row["executor_json"])["gpus"] == 2
+    assert "queued as Slurm job 1000" in capsys.readouterr().out
+
+
+def test_the_command_line_refuses_more_workers_than_cpus(db, stub_plan, fake_slurm, tmp_path):
+    import json
+
+    import run_spec
+
+    spec = tmp_path / "s.json"
+    spec.write_text(json.dumps(SPEC))
+    path, store = db
+    assert run_spec.main([str(spec), "--db", str(path), "--store", str(store), "--slurm",
+                          "--cpus", "2", "--workers", "4"]) == 2
+    assert not [c for c in fake_slurm.calls if c[0][0] == "sbatch"]
