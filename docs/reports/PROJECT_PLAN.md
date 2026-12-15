@@ -675,7 +675,8 @@ and 9. Benchmark 14 needs a collaborator with a titrator. Status of every item i
 
 ## 8. Progress ledger — done against planned
 
-Status on 13 October 2026. **Done** = built and in use; **Partly** = built in part, with the
+Status on 15 December 2026. The weak points and their priority order are in
+[`REVIEW_2026-12.md`](REVIEW_2026-12.md). **Done** = built and in use; **Partly** = built in part, with the
 remainder named; **In progress** = being built now; **Planned** = not started.
 
 ### Line 1 — structure generation, classification, identification
@@ -683,11 +684,11 @@ remainder named; **In progress** = being built now; **Planned** = not started.
 |---|---|---|---|
 | 1.1 | ligand input from SMILES; protomers enumerated and named by symmetry | **Done** | pH-aware enumeration; tautomers |
 | 1.2 | automatic binding-site perception with frames, lone pairs and torsion wells | **Done** | three known typing gaps (pyrazolate, oxide, sp³ amines) |
-| 1.3 | mononuclear coordination spheres: whole-sphere placement, one-ligand growth, reserved vacancies | **Done** | shown on Ni(II), tetrahedral and octahedral |
+| 1.3 | mononuclear coordination spheres: whole-sphere placement, one-ligand growth, reserved vacancies | **Done** | shown on Ni(II) and Cu(II) (square planar to octahedral); every vertex arrangement is placed; specs cannot yet limit the isomer count, which multiplies a run about 6× |
 | 1.3 | explicit first-shell solvent through the co-ligand window | **Done** | — |
 | 1.3 | polynuclear nodes (bridged and metal–metal bonded) | **In progress** | bridging and metal–metal joins are built; validated full nodes are not |
 | 1.4 | identity by composition and exact connectivity | **Done** | verification against nauty (benchmark 1) |
-| 1.4 | isomer level (cis/trans, fac/mer) | **Partly** | the classifier exists; production runs do not apply it yet |
+| 1.4 | isomer level (cis/trans, fac/mer) | **Done** | written by every path that stores coordinates (D32); tetrahedral mirror images still share one tag |
 | 1.4 | conformer level | **Done** | the energy window is still open |
 | 1.5 | registry with provenance: one species once, every route an edge | **Done** | scaling test (benchmark 7) |
 | 1.5 | each geometry linked atom-by-atom to its structure | **Done** | — |
@@ -696,26 +697,28 @@ remainder named; **In progress** = being built now; **Planned** = not started.
 ### Line 2 — energy evaluation and pathway determination
 | Step | What was planned | Status | What remains |
 |---|---|---|---|
-| 2.1 | relaxation of every construct with a machine-learned potential | **Done** | — |
+| 2.1 | relaxation of every construct with a machine-learned potential | **Done** | the default threshold, 0.20 eV/Å, leaves energies a median 11 kcal/mol above the minimum (review P1); optional 32-bit relaxation, 4.3× faster and repeatable (D33) |
 | 2.1 | bonding re-checked after each relaxation | **Done** | — |
 | 2.1 | comparison of candidate potentials against DFT | **Partly** | done on six Ni species; the choice of relaxer is open; UMA, g-xTB and external sets remain |
 | 2.1 | partial-relaxation funnel | **Planned** | — |
-| 2.2 | screening in a continuum (water) on the same geometry | **Done** | error bar from a second continuum; pH and water-reference options; a flag for hydration changes |
+| 2.2 | screening in a continuum (water, DMF) on the same geometry | **Done** | 12.5 kcal/mol mean error on proton transfers against experiment (microsolv, #113); error bar from a second continuum; pH and water-reference options; a flag for hydration changes |
 | 2.2 | proton exchange with a reference acid | **Done** | — |
 | 2.2 | refusal or flagging of unbalanced, non-isodesmic and charge-separating equations | **Done** | — |
 | 2.3 | selection of whole equations for refinement | **Planned** | — |
 | 2.4 | DFT refinement | **Partly** | single points with spin and oxidation-state checks are built; DFT-level solvation and the spin ladder are not |
-| 2.4 | thermochemistry from machine-learned Hessians | **Planned** | — |
-| 2.5 | calibration against pKa and stability constants; standard state, pH | **Planned** | the pKa of tetrahydroxyquinone still needs a source |
+| 2.4 | thermochemistry from machine-learned Hessians | **Planned** | measured: the MACE Hessian matches finite differences, ~96 s per geometry with tightening; frequencies to be stored so G(T) is available at any temperature (review P3) |
+| 2.5 | calibration against pKa and stability constants; standard state, pH | **Planned** | the pKa and Cu/Ni log β benchmark is designed (C22, `WORKPLAN_benchmark.md`); values to source; the pKa of tetrahydroxyquinone still needs a source |
 | 2.6 | routes walked hop by hop, forward and reverse, priced as whole equations | **Done** | — |
 | 2.6 | automatic route enumeration and ranking | **Planned** | needs a barrier proxy |
 | 2.6 | speciation from priced equilibria | **Planned** | — |
-| — | hydrogen-bonded solvent shells for free ions and the proton | **Planned** | — |
+| — | hydrogen-bonded solvent shells for free ions and the proton | **Planned** | a working prototype outside the repository (microsolv, #113): 3.7 kcal/mol mean error on proton transfers |
+| — | run execution: parallel workers, corrections overlapping relaxation, recovery from GPU memory exhaustion, hardware chosen per run | **Done** | runs share the workstation with Slurm jobs by hand (#103) |
 
 ### Studies and hypotheses
 | Item | Status | Note |
 |---|---|---|
 | Ni–tetrahydroxyquinone, chloride vs acetate salt | **Done at screening level** | re-pricing at the refinement level is planned |
+| Cu–anthrarufin verification campaign (solvothermal ingredients; CN 4 and 6, single-copper species) | **Done at screening level** | relaxed to 0.20 eV/Å and without thermal terms, so it supports structural conclusions, not energy rankings (review §2) |
 | H0 solution species carry over into the framework | **Planned** | needs systems where the node is known to pre-exist, and ones where it is not |
 | H1 monomer metastability | **Planned** | the window's bounds are not yet set; needs systems with known crystalline and failed outcomes |
 | H2 recipe sets driving force, highest intermediate and sinks | **Partly** | one worked instance of the driving force (the proton acceptor in the salt study); the other two quantities are not yet reported |
@@ -732,9 +735,10 @@ remainder named; **In progress** = being built now; **Planned** = not started.
 | benchmark 14 (titration in chloride and acetate media) | **Planned** — needs a wet-lab partner |
 
 **Reading the ledger.** Line 1 is largely built for mononuclear species; its open front is
-polynuclear nodes and the isomer level. Line 2 is built up to screening. Every number produced so
-far is a screening number, and the first reportable ones wait on the rest of the refinement stage
-and on calibration.
+polynuclear nodes and limiting the isomer count. Line 2 is built up to screening. Every number
+produced so far is a screening number, and the first reportable ones wait on the rest of the
+refinement stage and on calibration. The review orders what comes first: converged relaxations,
+then thermochemistry, then the benchmark, then selection.
 
 ---
 

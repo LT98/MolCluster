@@ -906,6 +906,13 @@ Each open checkpoint is scheduled at the milestone where code first forces the c
   reference S, multi-solvent release, the no-root refusal and the shell method were **called on
   2026-09-28 and are not built** — [`WORKPLAN_solvation.md`](WORKPLAN_solvation.md) §3a; each
   takes its D-number when the slice that implements it lands with a test.
+- **C22 — the pKa and Cu log β benchmark (called 2026-12-15, not built):** a fixed
+  calibration/benchmark split with leave-one-out beside it (a); a Boltzmann sum over a
+  composition's minima at T (b); acceptance thresholds of 2.0 kcal/mol for proton transfers and
+  3.0 for Cu ligand exchange, on held-out primary rows (c); the monomer water reference (d);
+  rows at or extrapolated to I = 0 only (e); temperature rows in the first set, scored once E3
+  exists (f). Detail in [`WORKPLAN_benchmark.md`](WORKPLAN_benchmark.md) §10. It takes its
+  D-number when the scorer (slice B3) lands with a test.
 *(C8 — descriptor-layer sourcing — was here; resolved in M1 in favour of curated tables with
 per-row `source` + `source_version`. See `archive/PLAN_completed.md` rev 19.)*
 
