@@ -41,7 +41,7 @@ import fixtures as fx
 from mofsbu._types import AmbiguousSpecError
 from mofsbu.assembly.construct import geometry_branches, resolve_geometry
 from mofsbu.assembly.join import NotBuiltYet
-from mofsbu.energy.backends import combined_multiplicity
+from mofsbu.electrons import combined_multiplicity
 from mofsbu.geometry.distances import BASE_MO, base_distance
 from mofsbu.geometry.embed import embed_molecule
 from mofsbu.geometry.placer import (

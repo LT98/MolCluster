@@ -9,7 +9,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from mofsbu.energy.backends import NullBackend, _Base, _lbfgs
+from mofsbu.energy.backends import NullBackend
+from mofsbu.energy.base import _Base, optimise
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -20,7 +21,7 @@ AR3 = (["Ar", "Ar", "Ar"], [[0.0, 0.0, 0.0], [3.3, 0.0, 0.0], [0.0, 4.2, 0.0]])
 
 
 class LJBackend(_Base):
-    """Real LBFGS on ASE's Lennard-Jones calculator, through the shared `_lbfgs`."""
+    """Real LBFGS on ASE's Lennard-Jones calculator, through the shared `optimise`."""
 
     name = code = method = "lj-test"
 
@@ -31,7 +32,7 @@ class LJBackend(_Base):
 
         atoms = Atoms(symbols=list(symbols), positions=positions)
         atoms.calc = LennardJones(epsilon=0.0104, sigma=3.4, rc=10.0)
-        return _lbfgs(self, atoms, symbols, charge, multiplicity, solvent, fmax, steps, on_step)
+        return optimise(self, atoms, symbols, charge, multiplicity, solvent, fmax, steps, on_step)
 
 
 def _graph():

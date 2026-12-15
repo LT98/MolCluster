@@ -36,7 +36,7 @@ from mofsbu.config import (
     compute_devices, device_note, max_workers, parallel_enabled, physical_device, pin_env,
     relax_workers, usable_cpus,
 )
-from mofsbu.energy.backends import combined_multiplicity, spin_class_multiplicity
+from mofsbu.electrons import combined_multiplicity, spin_class_multiplicity
 from mofsbu.geometry.embed import embed_molecule, embed_with_report, to_xyz
 from mofsbu.geometry import qc as qc_mod
 from mofsbu.geometry.placer import (

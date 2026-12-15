@@ -8,11 +8,13 @@ gas-phase energies were never the problem, the arithmetic done with them was.
 from __future__ import annotations
 
 from mofsbu._types import EnergyBackendUnavailable, Fidelity, MethodSpec, ReferenceSchemeError
+from mofsbu.electrons import (
+    check_spin, combined_multiplicity, d_electrons, high_spin_multiplicity, minimal_multiplicity,
+    spin_class_multiplicity,
+)
 from mofsbu.energy.backends import (
     ML_BACKENDS, EnergyBackend, EnergyResult, MACEBackend, MACEOmolBackend, NullBackend,
-    RelaxResult, XTBBackend, available_backends, backend_for, combined_multiplicity,
-    d_electrons, get_backend, high_spin_multiplicity, minimal_multiplicity, ml_backend_key,
-    check_spin, spin_class_multiplicity,
+    RelaxResult, XTBBackend, available_backends, backend_for, get_backend, ml_backend_key,
 )
 from mofsbu.energy.reference import (
     BalanceReport, QualityIssue, ReactionEnergy, ReferenceQuality, Term, check_balance,

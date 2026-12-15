@@ -626,7 +626,7 @@ coordinates.
   a singlet or a triplet is exchange coupling — not recoverable from the centres, and so not
   derivable by the rule that derives it. The two ground-truth fixtures make the point without
   argument: `examples.cu_paddlewheel` declares multiplicity **1** (AF-coupled d⁹–d⁹) where
-  `energy.backends.combined_multiplicity(2, 2)` gives **3**, while `examples.fe3_mu3_oxo`
+  `electrons.combined_multiplicity(2, 2)` gives **3**, while `examples.fe3_mu3_oxo`
   declares 16 and the additive rule agrees.
 
   Multiplicity is in L0, so this decides identity: a derived 3 would file the paddlewheel at

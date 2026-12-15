@@ -121,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
             "this generator needs `pip install mendeleev` (a dev dependency; the "
             "generated TSV is what ships)") from None
 
-    from mofsbu.energy.backends import d_electrons
+    from mofsbu.electrons import d_electrons
 
     lines = [
         "# metal_descriptors — GENERATED, do not hand-edit.",
