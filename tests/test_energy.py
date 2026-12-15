@@ -597,3 +597,58 @@ def test_a_single_precision_relaxation_finishes_in_double_and_says_so():
     with pytest.raises(ValueError, match="relax_dtype"):
         relax_geometry(pos, sym, charge=-1, multiplicity=1, target=Fidelity.ML,
                        relax_dtype="float16")
+
+
+# ── cuEquivariance kernels (D36) ─────────────────────────────────────────────
+
+@pytest.mark.parametrize("raw, on", [("", False), ("0", False), ("off", False),
+                                     ("1", True), ("yes", True), ("ON", True)])
+def test_the_cueq_switch_reads_its_declaration(raw, on):
+    from mofsbu.config import mace_cueq
+
+    assert mace_cueq({"MOFSBU_MACE_CUEQ": raw}) is on
+
+
+def test_a_garbled_cueq_switch_is_refused():
+    from mofsbu.config import mace_cueq
+
+    with pytest.raises(ValueError, match="MOFSBU_MACE_CUEQ"):
+        mace_cueq({"MOFSBU_MACE_CUEQ": "maybe"})
+
+
+def test_cueq_is_a_loader_option_and_not_part_of_the_method(monkeypatch):
+    """The same model and theory on other kernels: the loader gets `enable_cueq`, MACE-MH
+    keeps its head beside it, and the method row is unchanged, so relaxations are reused
+    across the two (D36)."""
+    pytest.importorskip("mace.calculators", reason="mace-torch not installed on this machine")
+    monkeypatch.delenv("MOFSBU_MACE_CUEQ", raising=False)
+    plain = MACEOmolBackend().method_spec(charge=0, multiplicity=1)
+    assert MACEOmolBackend()._loader_kwargs() == {}
+    monkeypatch.setenv("MOFSBU_MACE_CUEQ", "1")
+    monkeypatch.setattr("mace.calculators.mace.CUEQQ_AVAILABLE", True)
+    assert MACEOmolBackend()._loader_kwargs() == {"enable_cueq": True}
+    assert MACEMHBackend()._loader_kwargs() == {"enable_cueq": True, "head": "omol"}
+    assert MACEOmolBackend().method_spec(charge=0, multiplicity=1) == plain
+
+
+def test_cueq_asked_for_without_the_library_says_how_to_install_it(monkeypatch):
+    pytest.importorskip("mace.calculators", reason="mace-torch not installed on this machine")
+    monkeypatch.setenv("MOFSBU_MACE_CUEQ", "1")
+    monkeypatch.setattr("mace.calculators.mace.CUEQQ_AVAILABLE", False)
+    with pytest.raises(EnergyBackendUnavailable, match="cuequivariance"):
+        MACEOmolBackend()._loader_kwargs()
+
+
+def test_cueq_and_e3nn_give_the_same_energy(monkeypatch):
+    """One water molecule, both kernels, float64: the same number to rounding."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("mace.calculators", reason="mace-torch not installed on this machine")
+    from mace.calculators.mace import CUEQQ_AVAILABLE
+
+    if not (torch.cuda.is_available() and CUEQQ_AVAILABLE):
+        pytest.skip("needs a GPU and cuEquivariance")
+    monkeypatch.delenv("MOFSBU_MACE_CUEQ", raising=False)
+    e3nn = MACEOmolBackend().single_point(*WATER, charge=0, multiplicity=1).energy
+    monkeypatch.setenv("MOFSBU_MACE_CUEQ", "1")
+    cueq = MACEOmolBackend().single_point(*WATER, charge=0, multiplicity=1).energy
+    assert cueq == pytest.approx(e3nn, abs=1e-6)

@@ -60,7 +60,7 @@ WORKSTATION = "workstation"
 #: The declarations a run carries with it (D34): stored on the run, applied while it executes.
 COMPUTE_KEYS = ("MOFSBU_DEVICE", "MOFSBU_WORKERS", "MOFSBU_PROFILE", "MOFSBU_RELAX_WORKERS",
                 "MOFSBU_MIN_FREE_RAM_GIB", "MOFSBU_MIN_FREE_VRAM_GIB",
-                "MOFSBU_RELAX_MAX_TASKS")
+                "MOFSBU_RELAX_MAX_TASKS", "MOFSBU_MACE_CUEQ")
 
 
 def _env(env: Mapping[str, str] | None) -> Mapping[str, str]:
@@ -134,6 +134,21 @@ def parallel_enabled(env: Mapping[str, str] | None = None) -> bool:
     that can leave orphans behind if a laptop is closed mid-build.
     """
     return max_workers(env) > 1
+
+
+def mace_cueq(env: Mapping[str, str] | None = None) -> bool:
+    """Whether MACE runs on NVIDIA's cuEquivariance kernels instead of e3nn's (D36).
+
+    `MOFSBU_MACE_CUEQ` = 1/true/yes/on; unset or 0/false/no/off = e3nn.  Declared, never
+    detected.  The same model and theory either way, so it is not part of the method row; the
+    relax task's detail records which kernels ran (`kernels`).
+    """
+    raw = _env(env).get("MOFSBU_MACE_CUEQ", "").strip().lower()
+    if raw in ("", "0", "false", "no", "off"):
+        return False
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    raise ValueError(f"MOFSBU_MACE_CUEQ must be 1/true/yes/on or 0/false/no/off, got {raw!r}")
 
 
 def relax_max_tasks(env: Mapping[str, str] | None = None) -> int | None:

@@ -144,7 +144,17 @@ class MACEBackend(_Base):
     def _loader_kwargs(self) -> dict[str, Any]:
         """Options this backend passes to its `mace.calculators` loader beyond the model,
         device and dtype.  The one place a loader option is added."""
-        return {}
+        from mofsbu.config import mace_cueq
+
+        if not mace_cueq():
+            return {}
+        from mace.calculators.mace import CUEQQ_AVAILABLE
+
+        if not CUEQQ_AVAILABLE:
+            raise EnergyBackendUnavailable(
+                "MOFSBU_MACE_CUEQ is set but cuEquivariance is not installed: pip install "
+                "cuequivariance-torch cuequivariance-ops-torch-cu12, or unset it")
+        return {"enable_cueq": True}
 
     def _calculator(self):
         if self._calc_cache is None:
@@ -308,7 +318,7 @@ class MACEMHBackend(MACEBackend):
         return replace(spec, extras={**spec.extras, "head": self.head})
 
     def _loader_kwargs(self) -> dict[str, Any]:
-        return {"head": self.head}
+        return {**super()._loader_kwargs(), "head": self.head}
 
 
 class MACEPolarBackend(MACEBackend):
