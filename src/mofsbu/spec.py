@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-SPEC_VERSION = 12
+SPEC_VERSION = 13
 
 # What to do with each structure once it is constructed.  Whether a mode can RUN is a
 # property of the machine, not of the spec: `energy.relax.mode_status()` asks the
@@ -327,8 +327,9 @@ class BuildSpec:
     # Explicit construction routes (`RouteSpec`), each planned as one `route` task beside
     # whatever the enumerating fields plan.
     routes: tuple[RouteSpec, ...] = ()
-    # Relaxation convergence: max force (eV/Å) and step cap.  None = the relax defaults
-    # (`energy.relax.relax_geometry`), which is what every spec before v9 ran.
+    # Relaxation convergence: max force (eV/Å) and step cap.  None = the relax defaults:
+    # `_types.DEFAULT_RELAX_FMAX` from v13; a spec written before v13 is migrated to the
+    # 0.20 it ran (`LEGACY_RELAX_FMAX`).
     relax_fmax: float | None = None
     relax_steps: int | None = None
     # The continua a finished `pathways` run corrects its energies into ('model:solvent',
@@ -468,6 +469,13 @@ class BuildSpec:
             # field is added rather than back-filled with "mace-mp-0" because a v3 spec
             # never expressed a choice and writing one in would invent provenance.
             d.setdefault("ml_model", None)
+        if version <= 12:
+            # v12 -> v13 tightens the default relaxation from 0.20 to 0.05 eV/Å (review P1).
+            # A spec that named no threshold ran 0.20, so it is migrated to 0.20 and replays
+            # the relaxations it always did.  Runs before this key's own default, below.
+            if d.get("relax_fmax") is None:
+                from mofsbu._types import LEGACY_RELAX_FMAX
+                d["relax_fmax"] = LEGACY_RELAX_FMAX
         if version <= 11:
             # v11 -> v12 adds `relax_dtype`.  Double precision is what every earlier run's
             # relaxations used.

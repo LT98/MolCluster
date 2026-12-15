@@ -14,7 +14,12 @@ from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any
 
-from mofsbu._types import EnergyBackendUnavailable, Fidelity
+from mofsbu._types import (
+    DEFAULT_RELAX_FMAX,
+    DEFAULT_RELAX_STEPS,
+    EnergyBackendUnavailable,
+    Fidelity,
+)
 from mofsbu.energy.backends import RelaxResult, backend_for
 
 #: How an ML relaxation may run (spec `relax_dtype`).  `float32` relaxes in single precision,
@@ -88,7 +93,7 @@ MODE_FIDELITY: dict[str, Fidelity] = {
 
 def relax_geometry(coords: Any, symbols: Sequence[str], *, charge: int, multiplicity: int,
                    target: Fidelity, solvent: str | None = None,
-                   max_steps: int = 500, fmax: float = 0.20,
+                   max_steps: int = DEFAULT_RELAX_STEPS, fmax: float = DEFAULT_RELAX_FMAX,
                    ml_model: str | None = None, relax_dtype: str = "float64") -> RelaxResult:
     """Optimise a geometry to the requested fidelity, returning coords + energy.
 

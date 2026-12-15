@@ -251,19 +251,13 @@ def build_router(db_path: Path, store_path: Path, spec_dir: Path,
                       options: dict) -> dict[str, Any]:
         """Hand a planned run to Slurm.  A refusal closes the run as cancelled (resumable)."""
         from mofsbu import slurm
-        from mofsbu.registry.jobs import finalise_cancel, queue_run, record_compute
 
         req = _slurm_request(options, compute)
-        record_compute(reg, run_id, compute)
         try:
-            executor = slurm.submit(run_id, run_db, store_path, compute, req,
-                                    log_dir=run_db.parent / "slurm")
+            return slurm.submit_planned(reg, run_db, store_path, run_id, compute, req)
         except slurm.SlurmError as exc:
-            finalise_cancel(reg, run_id)
             raise HTTPException(400, f"run {run_id} was planned, but {exc}. It is closed "
                                      f"as cancelled and can be resumed") from exc
-        queue_run(reg, run_id, executor)
-        return executor
 
     def _compute_from(payload: dict) -> None:
         """Apply the compute fields a request carries to the page's declaration."""

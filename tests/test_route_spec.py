@@ -77,17 +77,19 @@ def built(tmp_path_factory):
 
 def test_the_s5_spec_loads_at_the_current_version():
     spec = BuildSpec.load(S5)
-    assert spec.to_dict()["spec_version"] == SPEC_VERSION == 12
+    assert spec.to_dict()["spec_version"] == SPEC_VERSION == 13
     assert [r.name for r in spec.routes] == ["A_sequential", "B_two_on_one"]
     assert (spec.relax_fmax, spec.relax_steps) == (0.05, 2000)
 
 
-def test_a_v8_spec_migrates_to_no_routes_and_the_relax_defaults():
+def test_a_v8_spec_migrates_to_no_routes_and_the_relax_defaults_it_ran():
+    """A spec before v13 that names no threshold ran 0.20 eV/Å, so it keeps it."""
     d = json.loads(S5.read_text())
     for k in ("routes", "relax_fmax", "relax_steps"):
         d.pop(k)
     spec = BuildSpec.from_dict({**d, "spec_version": 8})
-    assert spec.routes == () and spec.relax_fmax is None and spec.relax_steps is None
+    assert spec.routes == () and spec.relax_fmax == 0.20 and spec.relax_steps is None
+    assert BuildSpec.from_dict({**d, "spec_version": 13}).relax_fmax is None
 
 
 @pytest.mark.parametrize("step, says", [
@@ -205,19 +207,38 @@ def test_every_stored_geometry_is_relaxed_with_the_specs_convergence(tmp_path, n
         assert (p["fmax"], p["steps"]) == (0.05, 2000)
 
 
-def test_a_spec_without_relax_settings_queues_the_payload_it_always_did(tmp_path, null_ml):
+def test_a_spec_without_relax_settings_queues_the_default_threshold(tmp_path, null_ml):
+    """The threshold is always in the payload, resolved; the step cap only when set."""
+    from mofsbu._types import DEFAULT_RELAX_FMAX
+
     reg, _ = _run(tmp_path, s5(relax_fmax=None, relax_steps=None))
     for r in reg.conn.execute("SELECT payload_json FROM tasks WHERE kind='relax'"):
-        assert not {"fmax", "steps"} & set(json.loads(r["payload_json"]))
+        p = json.loads(r["payload_json"])
+        assert p["fmax"] == DEFAULT_RELAX_FMAX and "steps" not in p
 
 
 def test_a_looser_relaxation_is_not_reused_for_a_tighter_request(tmp_path, null_ml):
     reg, _ = _run(tmp_path, s5())
     row = reg.conn.execute("SELECT id, structure_id, relaxed_from FROM geometries "
                            "WHERE relaxed_from IS NOT NULL LIMIT 1").fetchone()
-    reg.conn.execute("UPDATE tasks SET detail_json=json_set(detail_json, '$.relax.fmax', 0.15)"
+    reg.conn.execute("UPDATE tasks SET detail_json=json_set(detail_json, '$.relax.fmax', 0.15),"
+                     " payload_json=json_set(payload_json, '$.fmax', 0.20)"
                      " WHERE kind='relax' AND geometry_id=?", (row["id"],))
     args = (reg, row["relaxed_from"], Fidelity.ML, row["structure_id"])
     assert existing_relaxation(*args, fmax=0.05) is None
     assert existing_relaxation(*args, fmax=0.20) == row["id"]
     assert existing_relaxation(*args) == row["id"]
+
+
+def test_a_relaxation_stopped_at_its_step_cap_is_reused_for_the_same_request(tmp_path, null_ml):
+    """Asked for 0.05 and stopped at 0.15 when its 2000 steps ran out: the same start and
+    theory stop there again, so the same request reuses it and a larger cap does not."""
+    reg, _ = _run(tmp_path, s5())
+    row = reg.conn.execute("SELECT id, structure_id, relaxed_from FROM geometries "
+                           "WHERE relaxed_from IS NOT NULL LIMIT 1").fetchone()
+    reg.conn.execute("UPDATE tasks SET detail_json=json_set(detail_json, '$.relax.fmax', 0.15)"
+                     " WHERE kind='relax' AND geometry_id=?", (row["id"],))
+    args = (reg, row["relaxed_from"], Fidelity.ML, row["structure_id"])
+    assert existing_relaxation(*args, fmax=0.05, steps=2000) == row["id"]
+    assert existing_relaxation(*args, fmax=0.05, steps=5000) is None
+    assert existing_relaxation(*args, fmax=0.01, steps=2000) is None

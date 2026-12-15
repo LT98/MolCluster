@@ -24,7 +24,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol, runtime_checkable
 
-from mofsbu._types import EnergyBackendUnavailable, Fidelity, MethodSpec
+from mofsbu._types import DEFAULT_RELAX_FMAX, EnergyBackendUnavailable, Fidelity, MethodSpec
 from mofsbu.versions import ALGO_VERSIONS
 
 def _installed_version(*distributions: str) -> str:
@@ -112,7 +112,7 @@ class EnergyBackend(Protocol):
 
     def relax(self, symbols: Sequence[str], positions: Any, *,
               charge: int, multiplicity: int, solvent: str | None = None,
-              fmax: float = 0.20, steps: int = 250,
+              fmax: float = DEFAULT_RELAX_FMAX, steps: int = 250,
               on_step: OnStep | None = None) -> RelaxResult: ...
 
 
@@ -344,7 +344,7 @@ class NullBackend(_Base):
                             fidelity=self.fidelity, converged=True)
 
     def relax(self, symbols, positions, *, charge, multiplicity, solvent=None,
-              fmax=0.20, steps=250, on_step=None) -> RelaxResult:
+              fmax=DEFAULT_RELAX_FMAX, steps=250, on_step=None) -> RelaxResult:
         sp = self.single_point(symbols, positions, charge=charge,
                                multiplicity=multiplicity, solvent=solvent)
         if on_step is not None:
@@ -444,7 +444,7 @@ class XTBBackend(_Base):
                             fidelity=self.fidelity, converged=True)
 
     def relax(self, symbols, positions, *, charge, multiplicity, solvent=None,
-              fmax=0.20, steps=250, on_step=None) -> RelaxResult:
+              fmax=DEFAULT_RELAX_FMAX, steps=250, on_step=None) -> RelaxResult:
         self._require()
         check_spin(list(symbols), charge, multiplicity)
         atoms = self._atoms(symbols, positions)
