@@ -121,13 +121,17 @@ def _where(params: dict[str, Any]) -> tuple[str, list[Any]]:
 
     # ── axis 1: composition / metal / charge / spin ──
     if q := params.get("q"):
-        # Free text is STRUCTURAL: whole-structure formula, the L0 key, or the formula of
-        # any ligand fragment.  It deliberately does not search display_label — a label is
-        # composed after retrieval and must never be an input to it, or a query starts
-        # depending on whether someone had named the thing.
+        # Free text is STRUCTURAL: whole-structure formula, the L0 key, the formula of any
+        # ligand fragment, or a fragment's alias (`tHQ`, `chloride`) resolved to the
+        # fragment it names (#53).  It deliberately does not search display_label — a label
+        # is composed after retrieval and must never be an input to it; an alias is matched
+        # to a fragment identity, and the structures are found through that identity.
         add("(v.formula LIKE ? ESCAPE '\\' OR v.l0_composition LIKE ? ESCAPE '\\'"
             " OR v.id IN (SELECT structure_id FROM structure_fragments"
-            "             WHERE formula LIKE ? ESCAPE '\\'))", *([_like(q)] * 3))
+            "             WHERE formula LIKE ? ESCAPE '\\')"
+            " OR v.id IN (SELECT sf.structure_id FROM structure_fragments sf"
+            "             JOIN fragment_aliases fa ON fa.fragment_l1 = sf.fragment_l1"
+            "             WHERE fa.name LIKE ? ESCAPE '\\'))", *([_like(q)] * 4))
     if fragment := params.get("fragment"):
         add("v.id IN (SELECT structure_id FROM structure_fragments WHERE fragment_l1 = ?)",
             fragment)
@@ -292,7 +296,8 @@ def create_app(db_path: Path, store_root: Path,
     @app.get("/api/structures")
     def list_structures(                                          # noqa: PLR0913
         con: sqlite3.Connection = Con,
-        q: str | None = Query(None, description="free text over formula / L0 / fragment formula"),
+        q: str | None = Query(
+            None, description="free text over formula / L0 / fragment formula / fragment alias"),
         fragment: str | None = Query(None, description="fragment L1 hash — structural search"),
         metal: list[str] | None = Query(None, description="element symbol, repeatable"),
         n_metals_min: int | None = None,

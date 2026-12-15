@@ -60,13 +60,14 @@ def vacancy_sites(metal_idx: int, origin, directions) -> list[Site]:
     """
     import numpy as np
 
+    from mofsbu.geometry._linalg import unit
+
     out: list[Site] = []
     for slot, direction in enumerate(directions):
-        axis = np.asarray(direction, dtype=float)
-        axis = axis / max(float(np.linalg.norm(axis)), 1e-9)
+        # `unit`, like every frame: a zero-length direction gets a valid axis (B11).
+        axis = unit(np.asarray(direction, dtype=float))
         trial = np.array([1.0, 0.0, 0.0]) if abs(axis[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
-        ref = np.cross(axis, trial)
-        ref = ref / max(float(np.linalg.norm(ref)), 1e-9)
+        ref = unit(np.cross(axis, trial))
         out.append(Site(
             atom_idx=metal_idx, donor_type="", labile=False, charge_after=0,
             # A vacancy is a direction in space with no substituents of its own, so there
