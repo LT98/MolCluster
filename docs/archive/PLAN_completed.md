@@ -311,7 +311,7 @@ Newest first. A revision line is the record of one landed change: what was wrong
 built, and what the building turned up that the diagnosis had not.
 
 - *(rev 84)* **Command-line runs go to Slurm too (`run_spec.py --slurm`), and GPU work
-  can be a Slurm job (review follow-up, PR #PR).** Only the builder page could submit a run
+  can be a Slurm job (review follow-up, PR #116).** Only the builder page could submit a run
   to Slurm; a spec run from a shell executed in that shell, invisible to the queue the QE
   jobs share. `run_spec.py SPEC --db … --slurm --cpus N [--partition --mem-gb --time]` plans
   the run here and hands it to `slurm.submit_planned`, now shared with the page, with the
@@ -321,7 +321,7 @@ built, and what the building turned up that the diagnosis had not.
   step; until then a run's card is pinned by `CUDA_VISIBLE_DEVICES`, as before, and Slurm does
   not know it is busy. Processes outside Slurm (the desktop, Ollama, a GUI server) stay
   untracked either way.
-- *(rev 83)* **Relaxations converge to 0.05 eV/Å by default (D35, review P1, PR #PR).** The
+- *(rev 83)* **Relaxations converge to 0.05 eV/Å by default (D35, review P1, PR #116).** The
   default was 0.20 eV/Å. Measured on 20 relaxed Cu–ATF geometries (MACE-OMOL-0, float64):
   every one carried imaginary modes and sat a median 11 kcal/mol (2–22) above the minimum it
   reached at 0.01. At 0.05 the median gap is 2.1 kcal/mol (74% of the drop recovered; one
