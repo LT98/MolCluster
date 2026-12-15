@@ -203,7 +203,8 @@ G(aq) = E_DFT(gas, g)                                 5b
   - Ni(II) stepwise log β: acetate, Cl⁻, and the first hydrolysis of Ni(H₂O)₆²⁺ (NIST SRD 46).
 
   Fit ΔG_calc against 2.303 RT × experiment. The slope, intercept and scatter are the reported
-  uncertainty.
+  uncertainty. The Cu(II) set, and a proposal to score held-out rows instead of the fitted
+  ones (C22a), are in [`WORKPLAN_benchmark.md`](WORKPLAN_benchmark.md).
 - **Conditioning, the goal.** At stated pH, concentration and water activity, the route legs
   become equilibrium constants. "Which salt forms the complex" becomes a **speciation** — the
   fraction of Ni in each form — solved by mass balance over the escalated species (Newton on
@@ -569,7 +570,7 @@ first term); corrections never borrowed across geometries (C17); absent ≠ zero
 | E3 | MACE Hessian → `thermo_corrections`; recipe selection in `energy/reference` | M | 5d | M7R |
 | E4 | GPU4PySCF `DFTBackend` + spin and oxidation-state checks — **backend and checks built**; the `smd:water` producer and the spin ladder remain | M | 5b, 5c | M7R |
 | E5 | `escalation_set` + `refine` task kind | M | stage 4 | M7R |
-| E6 | calibration specs + fit script | S | stage 6 | M7R |
+| E6 | calibration specs + fit script; the pKa and Cu log β benchmark is designed in [`WORKPLAN_benchmark.md`](WORKPLAN_benchmark.md) (C22) | S | stage 6 | M7R |
 | E7 | speciation solver; `/graph` shows refine totals | M | the goal | M8 |
 | — | H-bonded shells for ions and H₃O⁺ (solvation S4–S6) | M+ | after E6 shows whether the relative scheme suffices | after M7R |
 
