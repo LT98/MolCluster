@@ -334,6 +334,32 @@ built, and what the building turned up that the diagnosis had not.
   builder page posts `spec_version` 1, so it names 0.05 itself. Tightening also moved
   weakly bound ligands: a distance-only bond check flagged changes in 12 of 20 between 0.20
   and 0.05, not yet confirmed with the pipeline's own connectivity check.
+- *(rev 82)* **Four small fixes: the geometry rows, search by fragment name, the vacancy
+  frame, and two of the three third-party warnings fixed at their source (B17, #53, B11, #95,
+  #96, PR #114).**
+  - *B17.* Picking another geometry left `method` and `converged` describing the first.
+    Those two rows now have one writer, `geometryRows`, called by `showGeometry`.
+  - *#53.* The free-text search matched formulas only, so `tHQ` or `nitrate` found nothing
+    though the page shows them. It now also matches a fragment alias and finds the
+    structures through that fragment's identity (`fragment_aliases` → `structure_fragments`);
+    display labels are still never searched. Only names a spec gives a molecule are aliases,
+    so `chloride` is found only where a spec named it.
+  - *B11.* `vacancy_sites` uses `_linalg.unit`: identical frames for real directions, a valid
+    axis instead of a near-infinite one for a zero-length direction.
+  - *#95.* ASE 3.30.0 no longer assigns `ndarray.shape`; `environment.yml` asks for
+    `ase>=3.30`. conda-forge lists 3.30.0 but its solver would not install it here, so
+    `ebu` has it from pip (`--no-deps`; ASE's three requirements were already met).
+  - *#96.* MACE sets `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD` on import, which made every
+    `torch.load` in the process unpickle arbitrary code, with a warning each time. The
+    backend now builds its calculator with `weights_only=False` given to that build's loads
+    only (`backends._load_mace_checkpoint`) and removes the variable. OMOL-0, MP-0, MH and
+    POLAR-S each load and relax without it.
+  - *#94 stays open and visible.* e3nn 0.4.4, pinned exactly by mace-torch up to 0.3.17,
+    still compiles with `torch.jit`, so its deprecation warning prints on every model load.
+    No warning is silenced: each one is seen, then fixed or knowingly left (the call that
+    reversed a first draft which filtered it). Found on the way: `cuequivariance_ops_torch`
+    calls `warnings.simplefilter("once")` on import, which overrides any filter set before
+    it. `environment.yml` notes the torch limit to watch.
 - *(rev 81)* **Hardware and scheduling by hand from the page: per-run settings, a run
   queue, and Slurm jobs (D34, part of #103, #110, PR #111).** A GUI-only user could pick a
   device and a worker count, nothing else, and nothing could be scheduled: a submit started
