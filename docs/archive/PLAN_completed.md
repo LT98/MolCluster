@@ -310,7 +310,7 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
-- *(rev 85)* **`energy/backends.py` split by responsibility, no behaviour change (PR #PR).**
+- *(rev 85)* **`energy/backends.py` split by responsibility, no behaviour change (PR #118).**
   The 861-line module held five jobs: electron counting, the result types and protocol, four
   backend families, the MACE calculator cache, and the registry. Assembly imported it to count
   electrons, and `dft.py` reached back into it through five function-local imports, with a
