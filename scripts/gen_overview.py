@@ -126,8 +126,8 @@ def render(pkg: str) -> str:
         mod = ".".join(path.relative_to(pkg_dir).with_suffix("").parts)
         tree = ast.parse(path.read_text())
         items = [n for n in tree.body if _public(n)]
-        n_lines = len(path.read_text().splitlines())
-        lines += [f"### `{mod}` ({n_lines} lines)", ""]
+        # No size in the header: it changed with every edit and made each PR regenerate.
+        lines += [f"### `{mod}`", ""]
         summary = _first_line(tree)
         if summary:
             lines += [summary, ""]

@@ -59,7 +59,7 @@ well when the public surface changes.
 
 `*` = re-exported from the package root. *Used by* lists importers in `src/` and `scripts/` outside this package; blank = internal or tests only.
 
-### `backends` (833 lines)
+### `backends`
 
 Energy backends behind one protocol (M7).
 
@@ -86,7 +86,7 @@ Energy backends behind one protocol (M7).
 | `backend_for(fidelity, *, ml_model, **kwargs) -> EnergyBackend`* | The backend that produces geometries at this rung, or a reason why not. | `runner` |
 | `available_backends() -> dict[str, bool]`* | What this machine can actually run. The UI reads this rather than guessing. |  |
 
-### `dft` (363 lines)
+### `dft`
 
 DFT through GPU4PySCF — the `Fidelity.DFT` rung (WORKPLAN_energy E4, stage 5b/5c).
 
@@ -98,7 +98,7 @@ DFT through GPU4PySCF — the `Fidelity.DFT` rung (WORKPLAN_energy E4, stage 5b/
 | `expected_unpaired(symbol, oxidation_state, spin_class) -> int` | Unpaired d electrons the graph claims for one metal centre. |  |
 | `check_oxidation_state(result, metal_index, expected, *, tol) -> float` | Return the metal's spin population, or raise `OxidationStateMismatch`. |  |
 
-### `protons` (189 lines)
+### `protons`
 
 Which structures are the same molecule with a proton removed, and what that costs.
 
@@ -110,7 +110,7 @@ Which structures are the same molecule with a proton removed, and what that cost
 | `deprotonation_pairs(reg) -> list[tuple[int, int, int]]` | `(protonated_id, deprotonated_id, 1)` for every pair exactly one proton apart. | `scripts/link_protomers.py` |
 | `link_protomers(reg, *, water_id, hydronium_id, limit) -> list[dict[str, Any]]` | Write one balanced deprotonation edge per pair, skipping what already exists. | `runner`, `scripts/link_protomers.py` |
 
-### `reference` (727 lines)
+### `reference`
 
 Reaction-balanced energies — the fix for the charged-ion reference problem (M7).
 
@@ -131,7 +131,7 @@ Reaction-balanced energies — the fix for the charged-ion reference problem (M7
 | `store_reaction_energy(reg, reaction_id, energy, *, force) -> None`* | Record dE on the reaction, with the method and fidelity that produced it. |  |
 | `put_balanced_reaction(reg, product_structure_id, *, reagents, leaving, chelators, solvents, kind, note, depth) -> int`* | Store a reaction and REFUSE it if it does not balance. |  |
 
-### `relax` (214 lines)
+### `relax`
 
 Geometry optimisation — the caller-facing half of the energy layer (M7).
 
@@ -144,7 +144,7 @@ Geometry optimisation — the caller-facing half of the energy layer (M7).
 | `mode_status(ml_model) -> dict[str, dict[str, Any]]`* | `available_modes` plus the reason, for a UI that has to explain a disabled option. | `runner`, `ui.builder` |
 | `ml_model_status() -> dict[str, dict[str, Any]]`* | Both ML foundation models, side by side, for the UI's model picker. | `ui.builder` |
 
-### `routes` (252 lines)
+### `routes`
 
 What one provenance edge costs, and why it sometimes cannot be said.
 
@@ -154,7 +154,7 @@ What one provenance edge costs, and why it sometimes cannot be said.
 | `price_incoming_routes(reg, structure_id, *, min_fidelity, solvent) -> list[dict[str, Any]]`* | Every edge arriving at this structure, priced or refused, in `reactions` order. |  |
 | `decompositions(reg, structure_id, *, min_fidelity, solvent, limit) -> list[dict[str, Any]]` | Pairs of registry structures whose atoms and charge add up to this one. | `pathways.route`, `ui.app` |
 
-### `solvation` (96 lines)
+### `solvation`
 
 Continuum corrections on stored energies — the producer (WORKPLAN_solvation S2, C17).
 
