@@ -310,7 +310,7 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
-- *(rev 86)* **MACE can run on cuEquivariance kernels (D36, PR #PR).** The speed probe on 24
+- *(rev 86)* **MACE can run on cuEquivariance kernels (D36, PR #119).** The speed probe on 24
   raw Cu–ATF constructs relaxed to 0.05 eV/Å (Slurm jobs 95 and 97) measured: cuEquivariance
   1.39× faster in float64 (median 0.000, max 0.25 kcal/mol), nothing in float32; 32-bit
   relaxation 3.8×; batching force calls nothing in float64 and at most 1.46× in float32;
