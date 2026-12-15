@@ -586,10 +586,6 @@ class MACEBackend(_Base):
     def _calculator(self):
         if self._calc_cache is None:
             from mace import calculators
-
-            from mofsbu.config import quiet_third_party_warnings
-
-            quiet_third_party_warnings()            # after MACE's imports (#94)
             factory = getattr(calculators, self.loader, None)
             if factory is None:                     # pragma: no cover - guarded by available()
                 raise EnergyBackendUnavailable(
@@ -750,10 +746,6 @@ class MACEMHBackend(MACEBackend):
     def _calculator(self):
         if self._calc_cache is None:
             from mace.calculators import mace_mp
-
-            from mofsbu.config import quiet_third_party_warnings
-
-            quiet_third_party_warnings()            # after MACE's imports (#94)
             self._calc_cache = _shared_calculator(
                 ("mace_mp", self.model, self.device, self.default_dtype, self.head),
                 lambda: mace_mp(model=self.model, device=self.device,

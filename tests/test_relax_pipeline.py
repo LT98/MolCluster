@@ -499,24 +499,6 @@ def test_relaxation_is_live_while_any_relax_task_is_open(reg):
     assert not _relax_live(reg, rid)
 
 
-def test_only_the_known_third_party_warnings_are_silenced():
-    """#94: the TorchScript deprecation is filtered by its text; any other warning shows."""
-    import warnings
-
-    from mofsbu.config import quiet_third_party_warnings
-
-    with warnings.catch_warnings(record=True) as seen:
-        warnings.simplefilter("always")
-        quiet_third_party_warnings()
-        warnings.warn("`torch.jit.load` is deprecated. Please switch to `torch.export`.",
-                      DeprecationWarning, stacklevel=1)
-        warnings.warn("`torch.jit.script` is deprecated. Please switch to `torch.compile`.",
-                      DeprecationWarning, stacklevel=1)
-        warnings.warn("something this project has not seen before", DeprecationWarning,
-                      stacklevel=1)
-    assert [str(w.message) for w in seen] == ["something this project has not seen before"]
-
-
 def test_a_mace_checkpoint_load_is_the_only_unsafe_load(tmp_path, monkeypatch):
     """#96: the build gets `weights_only=False`; MACE's process-wide variable is removed,
     so a later `torch.load` of a pickled object is refused again by torch's safe default."""
@@ -547,23 +529,3 @@ class _Pickled:
 
     def __init__(self, n: int) -> None:
         self.n = n
-
-
-def test_the_filter_wins_again_after_a_library_installs_a_catch_all():
-    """`cuequivariance_ops_torch` calls `warnings.simplefilter("once")` on import, ahead of
-    every filter set before it; re-applying the known filters puts them back in front."""
-    import warnings
-
-    from mofsbu.config import quiet_third_party_warnings
-
-    with warnings.catch_warnings(record=True) as seen:
-        warnings.simplefilter("always")
-        quiet_third_party_warnings()
-        warnings.simplefilter("once")                     # what the library does
-        quiet_third_party_warnings()                      # what the MACE backend does next
-        warnings.warn("`torch.jit.load` is deprecated. Please switch to `torch.export`.",
-                      DeprecationWarning, stacklevel=1)
-        n_filters = len(warnings.filters)
-        quiet_third_party_warnings()                      # idempotent: moved, not duplicated
-        assert len(warnings.filters) == n_filters
-    assert not seen
