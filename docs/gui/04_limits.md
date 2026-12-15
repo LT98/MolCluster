@@ -63,7 +63,7 @@ control for them and posts `spec_version: 1`, so a spec it submits never has rou
 spec loaded into the page is flagged — the routes are listed as something the page cannot
 send, and saving or submitting asks first — because resubmitting it from the page drops them.
 Run a route spec with `scripts/run_spec.py`. The same check covers every other field the page
-has no control for: a geometry choice (the salt-study specs), `relax_fmax`/`relax_steps`,
+has no control for (it always posts the v13 default threshold, `relax_fmax: 0.05`, D35): a geometry choice (the salt-study specs), `relax_fmax`/`relax_steps`,
 `relax_dtype`, `max_denticity`, `solvation_media` and the seed. The runs page lists a route task by its name.
 
 ## A spec you submit is never cut; a large one is flagged

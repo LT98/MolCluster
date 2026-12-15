@@ -665,3 +665,14 @@ def test_the_stamp_needs_no_registry(tmp_path):
 def test_every_page_has_a_slot_for_the_stamp(client, page):
     """`chrome.js` appends it to `.appbar-right`; a page without one shows no version."""
     assert 'class="appbar-right"' in client.get(page).text
+
+
+def test_the_builder_sends_the_default_relaxation_threshold():
+    """The page posts spec_version 1, so it must name the v13 default itself or the
+    migration gives its runs the 0.20 eV/Å every spec before v13 ran."""
+    import re
+
+    from mofsbu._types import DEFAULT_RELAX_FMAX
+
+    page = (ROOT / "src/mofsbu/ui/static/builder.html").read_text()
+    assert float(re.search(r"relax_fmax:\s*([0-9.]+)", page).group(1)) == DEFAULT_RELAX_FMAX
