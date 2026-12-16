@@ -872,6 +872,19 @@ coordinates.
   Tests: `tests/test_route_spec.py` (migration, payload, both reuse cases),
   `tests/test_ui.py::test_the_builder_sends_the_default_relaxation_threshold`.
 
+- **D36 (which kernels MACE runs on) — cuEquivariance is a declared, per-run choice of
+  kernels, not part of the method.** `MOFSBU_MACE_CUEQ` (a compute key, so a run carries it)
+  makes every MACE backend pass `enable_cueq=True` to its loader, through `_loader_kwargs`.
+  The model, weights and theory are unchanged, so the `methods` row is unchanged and a
+  relaxation from either kernel set answers a request for the other. The relax task records
+  which ran (`detail.relax.kernels`). Asked for without the library, it fails with the install
+  line instead of falling back. Why: on 24 Cu–ATF constructs it made a float64 relaxation
+  1.39× faster and moved final energies by a median 0.000 kcal/mol (max 0.25); in float32 it
+  bought nothing. Rejected: a method-row field (as D33 did for precision), which would split
+  reuse between two runs of one theory for a difference of rounding. Tests:
+  `tests/test_energy.py` (the switch, the loader option, the unchanged method row, the
+  missing-library error, one water energy under both kernels).
+
 Every entry above is locked and has a test that fails if it is reversed. Revision
 history — how each one was argued and what it cost — is in
 [`archive/DESIGN_history.md`](archive/DESIGN_history.md).

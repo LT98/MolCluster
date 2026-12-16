@@ -310,6 +310,16 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
+- *(rev 86)* **MACE can run on cuEquivariance kernels (D36, PR #119).** The speed probe on 24
+  raw Cu–ATF constructs relaxed to 0.05 eV/Å (Slurm jobs 95 and 97) measured: cuEquivariance
+  1.39× faster in float64 (median 0.000, max 0.25 kcal/mol), nothing in float32; 32-bit
+  relaxation 3.8×; batching force calls nothing in float64 and at most 1.46× in float32;
+  skipping the stress term ~1%; FIRE 2× slower; preconditioned LBFGS no faster, but ending
+  lower than plain LBFGS on 13 of 24 (median 1.3, up to 30.6 kcal/mol), which goes to the
+  conformer-sampling question, not to speed. Built from that: `MOFSBU_MACE_CUEQ`, a compute
+  key that adds `enable_cueq` to every MACE loader through the `_loader_kwargs` hook (#118);
+  the method row is unchanged and the relax task records the kernels. Not built: batched
+  relaxation (measured no gain where the cost is, float64).
 - *(rev 85)* **`energy/backends.py` split by responsibility, no behaviour change (PR #118).**
   The 861-line module held five jobs: electron counting, the result types and protocol, four
   backend families, the MACE calculator cache, and the registry. Assembly imported it to count

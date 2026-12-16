@@ -242,6 +242,7 @@ seize hardware or to switch theories:
     MOFSBU_MIN_FREE_RAM_GIB   G   # claim no task while less RAM than this is free; unset = no check
     MOFSBU_MIN_FREE_VRAM_GIB  G   # same for MOFSBU_DEVICE, on the workers that relax with ML or DFT
     MOFSBU_RELAX_MAX_TASKS    N   # a relax worker hands over to a fresh process after N tasks; unset = never
+    MOFSBU_MACE_CUEQ          1   # MACE on cuEquivariance kernels (D36): ~1.4x in float64, nothing in float32; unset = e3nn
 
 A declared workstation sizes its workers from the CPUs the process **may use** — its affinity
 mask, which a Slurm allocation, a cgroup cpuset or `taskset` narrows — not the machine's count

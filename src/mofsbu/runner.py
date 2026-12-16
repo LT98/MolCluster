@@ -891,6 +891,11 @@ def _execute_relax(reg: Registry, task, spec: BuildSpec) -> Outcome:
                         "relaxation_energy": result.relaxation_energy,
                         "device": physical_device(),
                         "method": result.method.describe()}}
+    if target is Fidelity.ML and result.method.code == "mace":
+        from mofsbu.config import mace_cueq
+
+        # Which kernels ran (D36); not part of the method row.
+        detail["relax"]["kernels"] = "cueq" if mace_cueq() else "e3nn"
     if geom.created:
         conn = reg.conn.execute("SELECT connectivity_changed, connectivity_json, "
                                 "arrangement_changed, arrangement_json "

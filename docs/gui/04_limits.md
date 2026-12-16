@@ -64,7 +64,7 @@ spec loaded into the page is flagged — the routes are listed as something the 
 send, and saving or submitting asks first — because resubmitting it from the page drops them.
 Run a route spec with `scripts/run_spec.py`. The same check covers every other field the page
 has no control for (it always posts the v13 default threshold, `relax_fmax: 0.05`, D35): a geometry choice (the salt-study specs), `relax_fmax`/`relax_steps`,
-`relax_dtype`, `max_denticity`, `solvation_media` and the seed. The runs page lists a route task by its name.
+`relax_dtype`, `max_denticity`, `solvation_media` and the seed. The runs page lists a route task by its name. The page also has no control for `MOFSBU_MACE_CUEQ` (D36): a server started with it set passes it to the runs it submits.
 
 ## A spec you submit is never cut; a large one is flagged
 
