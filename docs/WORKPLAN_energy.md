@@ -403,7 +403,39 @@ energy − best baseline L energy, one theory throughout:
 - **M is not worth a stage:** half of all-L's time, no better ranking than S.
 - Timings for #596, #614 and #804 were partly measured while two jobs shared the GPU.
 
-### A smarter funnel — partial relaxation (planned, not built)
+### A smarter funnel — partial relaxation (F0 and F1 built and measured; F2–F6 not built)
+
+**Result (2026-12-16, rev 87): duplicate-stopping does not pay; the funnel's runner mode is not
+built.** F0 captured 24 Cu–ATF identities × 10 raw starts, MACE-OMOL-0 in float32 with a float64
+finish, plus an all-float64 baseline (Slurm jobs 101–102, 27,225 float32 steps). F1
+(`scripts/funnel_replay.py`) replayed it as a single streaming worker would meet the starts:
+
+| comparison | float32 steps saved | identities losing their lowest minimum (of 24) | worst regret |
+|---|---|---|---|
+| rigid core (`core_rmsd`), θ 0.10–0.25 Å, any check interval and force gate | 5–21 % | 4–10 | 4.6–19.5 kcal/mol |
+| every atom, H included, θ 0.05–0.25 Å | 0.1–1.8 % | 0–1 | ≈ 0 |
+
+No setting meets the proposed acceptance threshold (no identity loses its lowest minimum and
+regret ≤ 0.02 eV) with a saving worth a runner mode. The starts of one identity end in different
+hydrogen-bond and proton arrangements that the rigid core does not see, so core matching merges
+distinct minima and all-atom matching finds almost no true duplicates. What the capture did
+measure: float32 with a float64 finish took **0 float64 steps on all 240 starts** and cost
+**0.25× all-float64** (1,163 s vs 4,712 s), with regret median 0 (one identity +0.10 eV, one
+−0.21 eV: the flat-landscape scatter, both ways). That is D37.
+
+**Bonding change (F3), measured only (D31 still files it):** 128 of 240 relaxations (53 %) end
+with changed bonding and take **54 % of all float32 steps**. A stop at the first changed
+checkpoint (median 13 % into the trajectory) would have been right 128 times and wrong 9 times
+(bonding changed, then recovered). Of the 144 Cu–O bonds that broke, the oxygen was water in 70,
+a neutral C–OH (protonated anthrarufin peri-OH or formic acid) in 53, quinone or phenolate O in
+11, carboxylate in 10; what formed instead was a second nitrate O (21), another ATF oxygen (20)
+and, in 9, a Cu–C contact to an aromatic C–H carbon at ~2.16 Å after an OH left. Rates by the
+construct's Cu coordination number: CN 3 21/40, CN 4 65/120, CN 5 36/60, CN 6 6/20. Two
+questions this raises, for the user: whether neutral C–OH donors should be enumerated on M(II)
+at all (37 % of breaks undo exactly that bond), and whether κ²-nitrate is missing from the
+enumeration (relaxation keeps forming it). Neither is changed here.
+
+What follows is the plan as written before the measurement, kept for its reasoning.
 
 The funnel above relaxes every conformer **to convergence** with S, then refines k of them with
 L. What it measured decides what "smarter" can mean:

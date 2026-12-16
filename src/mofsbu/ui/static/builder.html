@@ -823,6 +823,8 @@ function buildSpec() {
     // Sent explicitly for the same reason: a spec_version 1 spec that names no threshold is
     // migrated to the 0.20 eV/Å every spec before v13 ran.  This is _types.DEFAULT_RELAX_FMAX.
     relax_fmax: 0.05,
+    // Likewise: an unnamed precision is migrated to the double every spec before v14 ran.
+    relax_dtype: 'float32',
     note: $('#note').value,
   };
 }

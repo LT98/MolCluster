@@ -10,6 +10,11 @@ you are about to reverse one and need to know what it cost last time.
 ---
 
 
+- *(2026-12-16)* **D33 revised by D37 — single precision becomes the relax default.** D33's
+  closing sentence read: "Opt-in: double stays the default." It now points to D37, which makes
+  `relax_dtype: float32` the v14 default after the funnel capture measured it at 0.25× double
+  with no systematic change in the lowest minimum.
+
 - *(2026-11-24)* **D22 superseded by D32 — L2 written by every path.** D22 had the run pipeline pass `l2=""` on purpose so that route products and placed spheres shared one node while only one path could tag. D32 tags every path from its own coordinates, so the override has no caller. D22's text as it stood:
 
   - **D22 (C2's storage corollary; narrows D19)** **A tag is derived where the coordinates are,

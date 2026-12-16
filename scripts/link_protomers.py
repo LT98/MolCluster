@@ -39,6 +39,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--db", type=Path, default=data_root() / "registry.db")
     p.add_argument("--store", type=Path, default=None)
     p.add_argument("--ml-model", default="mace_omol")
+    p.add_argument("--relax-dtype", default="float64", choices=("float64", "float32"),
+                   help="the precision the registry's relaxations ran in (D33): double for a "
+                        "registry built before spec v14, single for one built after (D37)")
     p.add_argument("--dry-run", action="store_true",
                    help="report the pairs and write nothing")
     a = p.parse_args(argv)
@@ -52,7 +55,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  x{n}  {protonated} -> {deprotonated}")
             return 0
 
-        water, hydronium = ensure_couple(reg, target=Fidelity.ML, ml_model=a.ml_model)
+        water, hydronium = ensure_couple(reg, target=Fidelity.ML, ml_model=a.ml_model,
+                                         relax_dtype=a.relax_dtype)
         print(f"couple: water={water} hydronium={hydronium}")
 
         written = link_protomers(reg, water_id=water, hydronium_id=hydronium)
