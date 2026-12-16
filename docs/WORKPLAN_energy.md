@@ -550,7 +550,8 @@ first term); corrections never borrowed across geometries (C17); absent ≠ zero
   An equation is "at recipe R" when every term has all of R's components on one geometry.
   `energy/reference` selects by recipe instead of fidelity rank alone, and `/graph`'s medium
   select becomes a recipe select.
-- **Tables.** `thermo_corrections` (geometry, method, zpe, h_corr, g_rrho, n_imag); DFT energies as
+- **Tables.** `vibrations` (geometry, method, frequencies, σ, moments; G(T) computed on request,
+  D38 — built); DFT energies as
   ordinary rows at `Fidelity.DFT`; SMD reuses `solvation_corrections` through C16's
   `model:solvent` token (`smd:water`).
 - **Codes.** `connectivity_changed`, `hydration_change`, `oxidation_state_mismatch`,
@@ -567,7 +568,7 @@ first term); corrections never borrowed across geometries (C17); absent ≠ zero
 | E-MH | MACE-MH and MACE-POLAR-1 backends + the §3a comparisons with MACE-OMOL-0 — **done** (2026-10-05); the relaxer call is open | S–M | the stage-2 relaxer | M7 |
 | F0–F6 | the partial-relaxation funnel (§3a, "A smarter funnel") | M | the stage-2 relaxer at screening scale | M7 |
 | E2 | screening tier labelled; ALPB+GBSA spread; `hydration_change`; pH and water reference beside the proton sink (C21); the solvation §3a pricing rules | S | honest screening | M7 |
-| E3 | MACE Hessian → `thermo_corrections`; recipe selection in `energy/reference` | M | 5d | M7R |
+| E3 | MACE Hessian → `vibrations`, G(T) on request, `temperature=` in `energy/reference` — **built** (D38, rev 88): spectra from `scripts/thermo.py`, ΔG refused by name without one. Left: a `thermo` task kind and spec field, the temperature field on `/graph`, recipe selection beyond "has a spectrum" | M | 5d | M7R |
 | E4 | GPU4PySCF `DFTBackend` + spin and oxidation-state checks — **backend and checks built**; the `smd:water` producer and the spin ladder remain | M | 5b, 5c | M7R |
 | E5 | `escalation_set` + `refine` task kind | M | stage 4 | M7R |
 | E6 | calibration specs + fit script; the pKa and Cu log β benchmark is designed in [`WORKPLAN_benchmark.md`](WORKPLAN_benchmark.md) (C22) | S | stage 6 | M7R |

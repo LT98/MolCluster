@@ -66,9 +66,9 @@ Which backend serves which request: the registry, and the names callers import.
 
 | Name | Does | Used by |
 |---|---|---|
-| `ml_backend_key(ml_model) -> str`* | Which ML backend a request means: the one named, else the one declared. |  |
+| `ml_backend_key(ml_model) -> str`* | Which ML backend a request means: the one named, else the one declared. | `scripts/thermo.py` |
 | `get_backend(name, **kwargs) -> EnergyBackend`* | A backend by its registry key (`xtb`, `mace_omol`, `dft`, ...); unknown keys raise. | `runner`, `scripts/compare_relaxers.py`, `scripts/dft_arbitrate.py`, `scripts/dft_reopt.py`, `scripts/funnel_eval.py` |
-| `backend_for(fidelity, *, ml_model, **kwargs) -> EnergyBackend`* | The backend that produces geometries at this rung, or a reason why not. | `runner` |
+| `backend_for(fidelity, *, ml_model, **kwargs) -> EnergyBackend`* | The backend that produces geometries at this rung, or a reason why not. | `runner`, `scripts/thermo.py` |
 | `available_backends() -> dict[str, bool]`* | What this machine can actually run. The UI reads this rather than guessing. |  |
 
 ### `base`
@@ -141,8 +141,8 @@ Reaction-balanced energies — the fix for the charged-ion reference problem (M7
 | `class ReferenceQuality`* | Whether the equation's two sides are comparable enough to subtract. |  |
 | `check_reference_quality(reg, reaction_id, *, max_naked_charge, medium) -> ReferenceQuality`* | Are the reference species comparable to the product, or merely balanced? |  |
 | `quality_for_terms(reg, terms, *, max_naked_charge, medium) -> ReferenceQuality` | `check_reference_quality` for an equation that is not (yet) a row. | `pathways.route` |
-| `reaction_balanced_energy(reg, reaction, *, fidelity, solvent, allow_null, allow_unconverged, strict) -> ReactionEnergy`* | dE for a balanced reaction, or a refusal that says which rule was broken. |  |
-| `energy_for_terms(reg, terms, *, fidelity, solvent, allow_null, allow_unconverged, strict, subject) -> ReactionEnergy` | `reaction_balanced_energy` for an equation that is not (yet) a row. | `pathways.route` |
+| `reaction_balanced_energy(reg, reaction, *, fidelity, solvent, allow_null, allow_unconverged, strict, temperature) -> ReactionEnergy`* | dE for a balanced reaction, or a refusal that says which rule was broken. |  |
+| `energy_for_terms(reg, terms, *, fidelity, solvent, allow_null, allow_unconverged, strict, subject, temperature) -> ReactionEnergy` | `reaction_balanced_energy` for an equation that is not (yet) a row. | `pathways.route` |
 | `store_reaction_energy(reg, reaction_id, energy, *, force) -> None`* | Record dE on the reaction, with the method and fidelity that produced it. |  |
 | `put_balanced_reaction(reg, product_structure_id, *, reagents, leaving, chelators, solvents, kind, note, depth) -> int`* | Store a reaction and REFUSE it if it does not balance. |  |
 
@@ -153,7 +153,7 @@ Geometry optimisation — the caller-facing half of the energy layer (M7).
 | Name | Does | Used by |
 |---|---|---|
 | `with_relax_dtype(method, relax_dtype) -> Any` | The method row of a relaxation run at `relax_dtype`: double leaves it as it always was. | `runner` |
-| `relax_geometry(coords, symbols, *, charge, multiplicity, target, solvent, max_steps, fmax, ml_model, relax_dtype) -> RelaxResult`* | Optimise a geometry to the requested fidelity, returning coords + energy. | `runner` |
+| `relax_geometry(coords, symbols, *, charge, multiplicity, target, solvent, max_steps, fmax, ml_model, relax_dtype) -> RelaxResult`* | Optimise a geometry to the requested fidelity, returning coords + energy. | `runner`, `scripts/thermo.py` |
 | `single_point(coords, symbols, *, charge, multiplicity, target, solvent, ml_model)`* | One energy, no relaxation. The other half of what the reference scheme needs. |  |
 | `available_modes(ml_model) -> dict[str, bool]`* | Which run modes can actually execute, asked of the backends, not asserted. |  |
 | `mode_status(ml_model) -> dict[str, dict[str, Any]]`* | `available_modes` plus the reason, for a UI that has to explain a disabled option. | `runner`, `ui.builder` |
@@ -175,9 +175,24 @@ Continuum corrections on stored energies — the producer (WORKPLAN_solvation S2
 
 | Name | Does | Used by |
 |---|---|---|
-| `correct(reg, geometry_id, medium) -> Any` | Compute and store the continuum correction for one geometry. Returns the `Put`. | `runner`, `scripts/solvate.py` |
+| `correct(reg, geometry_id, medium) -> Any` | Compute and store the continuum correction for one geometry. Returns the `Put`. | `runner`, `scripts/solvate.py`, `scripts/thermo.py` |
 | `uncorrected(reg, medium, *, min_fidelity) -> list[int]` | Geometries whose converged gas-phase energy has no correction in `medium` yet. | `runner`, `scripts/solvate.py` |
 | `correct_registry(reg, medium, *, min_fidelity, commit_every, limit) -> dict[str, Any]` | Correct every converged gas-phase energy at or above `min_fidelity` that lacks one. | `scripts/solvate.py` |
+
+### `thermo`
+
+Thermochemistry from a Hessian: harmonic frequencies once, free energy at any temperature.
+
+| Name | Does | Used by |
+|---|---|---|
+| `class Spectrum` | What a Hessian says about one geometry, as stored in `vibrations`. | `registry.api`, `scripts/thermo.py` |
+| `class FreeEnergy` | G − E at one temperature, by term (eV per molecule). |  |
+| `is_linear(positions, tol) -> bool` | Collinear atoms: two vanishing spreads (Å²). A planar molecule has one, not two. | `scripts/thermo.py` |
+| `principal_moments(masses, positions) -> tuple[float, ...]` |  | `scripts/thermo.py` |
+| `normal_modes(masses, positions, hessian) -> tuple[tuple[float, ...], np.ndarray]` | Frequencies (cm⁻¹, ascending, imaginary negative) and their Cartesian displacements. | `scripts/thermo.py` |
+| `frequencies(masses, positions, hessian) -> tuple[float, ...]` | `normal_modes`' frequencies alone. |  |
+| `symmetry_number(perms, positions, *, tol) -> int` | σ: how many of the graph's automorphisms are also proper rotations of the geometry. | `scripts/thermo.py` |
+| `free_energy(spectrum, temperature, multiplicity) -> FreeEnergy` | G − E (eV per molecule) at `temperature`, by the module's convention. | `scripts/thermo.py` |
 
 ### `xtb`
 

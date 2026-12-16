@@ -885,6 +885,31 @@ coordinates.
   `tests/test_energy.py` (the switch, the loader option, the unchanged method row, the
   missing-library error, one water energy under both kernels).
 
+- **D38 (thermochemistry: what is stored, and how a free energy is made)** **A geometry's
+  vibrational spectrum is stored (`vibrations`: frequencies, σ, moments, mass); a free energy
+  is computed on request from it, never stored.** `energy.thermo.free_energy(spectrum, T,
+  multiplicity)` is the one convention: ideal-gas translation at the 1 M standard state,
+  rigid rotor with σ, harmonic ZPE and thermal enthalpy, Grimme's quasi-RRHO entropy
+  (ω₀ 100 cm⁻¹), R ln(2S+1); imaginary modes contribute nothing and are counted. σ is the
+  number of graph automorphisms that are proper rotations of the geometry within 0.1 Å.
+  Frequencies are Eckart-projected, not the 3N−6 largest. A spectrum must come from the
+  theory of its geometry's own energy (`put_vibrations` refuses otherwise), and pricing at a
+  temperature (`reaction_balanced_energy(..., temperature=T)`) draws every term from a
+  geometry carrying a spectrum, its own energy, its own continuum correction and its own
+  G_corr, or refuses the species by name (`no_thermo`); `store_reaction_energy` refuses a
+  ΔG, so one reaction row cannot mean two temperatures. Spectra come from
+  `scripts/thermo.py`: tighten to 0.01 eV/Å in single precision with a double finish, the
+  analytic MACE Hessian in double, and a push off any mode beyond 50i cm⁻¹ (0.1 Å, then
+  0.3 Å, kept only if it finds lower ground). Measured (phase-3 Step 0, 20 Cu–anthrarufin
+  geometries): single-then-double tightening 4.35× faster than double with 0 double steps
+  and energies within 0.074 kcal/mol; the cuEquivariance Hessian 1.57× faster with
+  identical frequencies; the analytic Hessian within 1.2 cm⁻¹ of finite differences. The
+  replaced proposal was a `thermo_corrections` table of (zpe, h_corr, g_rrho) at one
+  temperature. Temperature presets 298.15 K and 333.15 K. Tests: `tests/test_thermo.py`
+  (water against ASE's independent RRHO at both presets and 1 M; an analytic diatomic;
+  σ of water, NH₃ and a distorted water; the theory rule; `no_thermo`; ΔG = ΔE + ΣG_corr and
+  never stored; the script end to end on water, through the push).
+
 Every entry above is locked and has a test that fails if it is reversed. Revision
 history — how each one was argued and what it cost — is in
 [`archive/DESIGN_history.md`](archive/DESIGN_history.md).

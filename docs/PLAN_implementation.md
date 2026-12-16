@@ -446,7 +446,7 @@ def route_energies(reg, route, *, fidelity, step_filter="all", ranking="none")  
 def connectivity_check(symbols, coords, graph) -> ConnectivityReport   # E1; mismatch -> connectivity_changed
 class MACEMHBackend(MACEBackend): head: str; charge_aware: bool         # E-MH; head is in the MethodSpec
 class DFTBackend: single_point / relax / hessian                        # E4, GPU4PySCF; fills Fidelity.DFT
-def thermo_correction(reg, geometry_id) -> ThermoRow                    # E3, MACE Hessian -> qRRHO
+def free_energy(spectrum, T, multiplicity) -> FreeEnergy               # E3, built (D38); thermo.py
 def escalation_set(reg, routes, k=3) -> EscalationSet                   # E5, energy/escalate.py
 def speciation(reg, species, conditions) -> Speciation                  # E7
 
@@ -590,7 +590,7 @@ the old number and the new one, not an endorsement of the old scheme.
 ### M7R — Refine and calibrate: the first reportable number · **L**
 
 **What M7R is.** Stage 5 and stage 6 of [`WORKPLAN_energy.md`](WORKPLAN_energy.md): **E3** (MACE
-Hessian → `thermo_corrections`, recipe selection in `energy/reference`), **E4** (the GPU4PySCF
+Hessian → `vibrations` and ΔG(T) — built, D38; the task kind and the page are left), **E4** (the GPU4PySCF
 `DFTBackend` with the spin and oxidation-state checks), **E5** (`escalation_set` and the `refine`
 task kind) and **E6** (calibration). Its first step is installing GPU4PySCF in `ebu` and
 answering WORKPLAN_energy §3a's list (SMD, VV10, unrestricted KS for Ni(II), memory on 20 GB,

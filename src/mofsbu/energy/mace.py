@@ -226,6 +226,19 @@ class MACEBackend(_Base):
         return optimise(self, atoms, symbols, charge, multiplicity, solvent, fmax, steps,
                         on_step)
 
+    def hessian(self, symbols, positions, *, charge, multiplicity) -> Any:
+        """The analytic Hessian (eV/Å², 3N × 3N, symmetrised) at these coordinates.
+
+        In the backend's own precision; `energy.thermo` reads it.  Measured against central
+        finite differences of the forces to ≤ 1.2 cm⁻¹ on 20 Cu complexes (D38).
+        """
+        import numpy as np
+
+        atoms = self._prepare(symbols, positions, charge, multiplicity, None)
+        n = len(atoms)
+        h = np.asarray(atoms.calc.get_hessian(atoms), dtype=float).reshape(3 * n, 3 * n)
+        return 0.5 * (h + h.T)
+
 
 class MACEOmolBackend(MACEBackend):
     """MACE-OMOL-0 — the same architecture, trained on OMol25, and NOT charge-blind.

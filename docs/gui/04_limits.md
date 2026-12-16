@@ -168,6 +168,13 @@ atoms and charge sum to the target; a three-way split is the ladder M8 builds. A
 full scan of the structures table, so they are asked for rather than always on — except at a
 node whose recorded edges cite nothing, where derivation is the only answer available.
 
+## Free energies are not on the pages
+
+A reaction can be priced as ΔG(T) from stored vibrational spectra
+(`reaction_balanced_energy(..., temperature=T)`, D38), but no page offers a temperature yet:
+the energy graph shows electronic ΔE only. Spectra are made with `scripts/thermo.py` from the
+command line.
+
 ## One solvent, and the medium is not checked against the spec
 
 The `/graph` medium select takes one `model:solvent` token per equation, so a route is priced
