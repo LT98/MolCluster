@@ -311,7 +311,7 @@ Newest first. A revision line is the record of one landed change: what was wrong
 built, and what the building turned up that the diagnosis had not.
 
 - *(rev 87)* **The relaxation funnel measured, and single precision made the relax default
-  (D37, PR #PR).** F0's capture ran on 24 Cu–ATF identities × 10 raw starts, MACE-OMOL-0 in
+  (D37, PR #120).** F0's capture ran on 24 Cu–ATF identities × 10 raw starts, MACE-OMOL-0 in
   float32 with a float64 finish plus an all-float64 baseline (Slurm jobs 101–102); F1,
   `scripts/funnel_replay.py`, replays it as a streaming worker would meet the starts and scores
   every (check interval, merge distance, force gate). Built: `funnel_eval.py` takes a
