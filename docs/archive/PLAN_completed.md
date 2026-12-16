@@ -310,7 +310,7 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
-- *(rev 88)* **Thermochemistry: spectra stored, free energy at any temperature (D38, PR #PR).**
+- *(rev 88)* **Thermochemistry: spectra stored, free energy at any temperature (D38, PR #121).**
   Every energy so far was a 0 K electronic energy, and the critique was that nothing could be
   said at room temperature. Built: `energy/thermo.py` (Eckart-projected normal modes, σ from
   the graph automorphisms that are rotations of the geometry, `free_energy` at 1 M with
