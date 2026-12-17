@@ -5,9 +5,11 @@
 
 Per structure (D38, recipe measured in phase-3 Step 0):
   1. its lowest-energy intact ML geometry from `--ml-model`;
-  2. tightened to `--fmax` (0.01 eV/Å) in `--relax-dtype` (float32 then a float64 finish,
-     D33) and stored as a relaxation of it, so it gets the usual connectivity and
-     arrangement verdicts; a changed one is reported and goes no further;
+  2. tightened to `--fmax` (0.01 eV/Å) in double precision with `--optimizer`, preconditioned
+     LBFGS by default (D39: it reached the identity's lowest minimum in 6 of 8 Cu–anthrarufin
+     identities against 1 of 8 for plain LBFGS, at the same cost), and stored as a relaxation
+     of it, so it gets the usual connectivity and arrangement verdicts; a changed one is
+     reported and goes no further;
   3. the analytic Hessian in float64 (cuEquivariance when MOFSBU_MACE_CUEQ is set, D36);
   4. a mode beyond 50i cm⁻¹ gets a push along it (0.1 Å, then 0.3 Å) and another
      tightening, kept only if it finds lower ground; failing that, or with the mode still
@@ -35,7 +37,6 @@ sys.path.insert(0, str(ROOT / "src"))
 from mofsbu._types import CanonicalisationError, Fidelity  # noqa: E402
 from mofsbu.config import data_root, store_root  # noqa: E402
 from mofsbu.energy.backends import backend_for, ml_backend_key  # noqa: E402
-from mofsbu.energy.relax import relax_geometry  # noqa: E402
 from mofsbu.energy.solvation import correct  # noqa: E402
 from mofsbu.energy.thermo import (  # noqa: E402
     KCAL_PER_EV,
@@ -88,11 +89,11 @@ def sigma(reg, geometry_id: int, positions) -> tuple[int, str]:
     return s, f"{s} of {len(perms)} graph automorphisms are rotations within 0.1 A"
 
 
-def relax(symbols, coords, graph, a):
-    return relax_geometry(coords, symbols, charge=int(graph.charge),
-                          multiplicity=int(graph.multiplicity), target=Fidelity.ML,
-                          fmax=a.fmax, max_steps=a.steps, ml_model=a.ml_model,
-                          relax_dtype=a.relax_dtype)
+def relax(backend, symbols, coords, graph, a):
+    """Tighten in double precision with `a.optimizer` (D39)."""
+    return backend.relax(list(symbols), np.asarray(coords, dtype=float),
+                         charge=int(graph.charge), multiplicity=int(graph.multiplicity),
+                         fmax=a.fmax, steps=a.steps, optimizer=a.optimizer)
 
 
 def store(reg, structure_id, source_gid, graph, r):
@@ -130,7 +131,7 @@ def one(reg, structure_id: int, a, hess_backend) -> dict:
     graph = get_graph(reg, structure_id)
     e0 = reg.conn.execute("SELECT energy FROM geometries WHERE id=?", (src,)).fetchone()[0]
     t = time.perf_counter()
-    r = relax(*read_xyz(geometry_xyz(reg, src)), graph, a)
+    r = relax(hess_backend, *read_xyz(geometry_xyz(reg, src)), graph, a)
     gid, changed = store(reg, structure_id, src, graph, r)
     if changed:
         return {"structure": structure_id, "status": "bonding or arrangement changed on "
@@ -141,8 +142,8 @@ def one(reg, structure_id: int, a, hess_backend) -> dict:
         # Pushed and re-tightened in memory; only a push that finds lower ground is stored.
         saddle, lowest = r, spec.lowest
         for amplitude in PUSHES:
-            trial = relax(r.symbols, np.asarray(saddle.positions) + amplitude * modes[0],
-                          graph, a)
+            trial = relax(hess_backend, r.symbols,
+                          np.asarray(saddle.positions) + amplitude * modes[0], graph, a)
             if trial.energy < saddle.energy - PUSH_GAIN:
                 pushed = amplitude
                 break
@@ -179,7 +180,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--store", type=Path, default=None)
     p.add_argument("--structures", type=int, nargs="+", required=True)
     p.add_argument("--ml-model", default="mace-omol-0")
-    p.add_argument("--relax-dtype", default="float32", choices=("float32", "float64"))
+    p.add_argument("--optimizer", default="precon_lbfgs", choices=("precon_lbfgs", "lbfgs"),
+                   help="tightening optimiser, double precision either way (D39)")
     p.add_argument("--fmax", type=float, default=0.01, help="eV/Å (Step 0: 0.01)")
     p.add_argument("--steps", type=int, default=3000)
     p.add_argument("--media", nargs="*", default=["alpb:water"],

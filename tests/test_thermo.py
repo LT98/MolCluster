@@ -198,7 +198,8 @@ def test_dG_is_dE_plus_each_species_correction_and_is_never_stored(reg, priced):
         store_reaction_energy(reg, rid, dG, force=True)
 
 
-def test_the_script_gives_water_its_spectrum_end_to_end(reg):
+@pytest.mark.parametrize("optimizer, push", [("precon_lbfgs", 0.1), ("lbfgs", 0.3)])
+def test_the_script_gives_water_its_spectrum_end_to_end(reg, optimizer, push):
     """scripts/thermo.py on one species: tighten, push off a saddle, analytic MACE Hessian,
     σ, stored row."""
     import argparse
@@ -216,17 +217,38 @@ def test_the_script_gives_water_its_spectrum_end_to_end(reg):
     from test_reference import OMOL
 
     sid = _store(reg, water(), energy=0.0, method=OMOL, fidelity=Fidelity.ML)
-    args = argparse.Namespace(ml_model="mace-omol-0", relax_dtype="float32", fmax=0.01,
+    args = argparse.Namespace(ml_model="mace-omol-0", optimizer=optimizer, fmax=0.01,
                               steps=3000, media=[])
     hess = backend_for(Fidelity.ML, ml_model="mace-omol-0", default_dtype="float64")
     out = script.one(reg, sid, args, hess)
     assert out["status"] == "ok" and out["sigma"] == 2 and out["n_imag"] == 0
-    # The fixture's water is built linear, a saddle LBFGS keeps by symmetry; 0.1 Å falls back
-    # onto it, so the escalated push is what reaches the bent minimum.
-    assert out["pushed"] == 0.3
+    # The fixture's water is built linear, a saddle any optimiser keeps by symmetry.  Off a
+    # 0.1 Å push, plain LBFGS (no line search) steps back uphill onto it and needs the 0.3 Å
+    # push; the preconditioned optimiser's line search forbids that step (D39).
+    assert out["pushed"] == push
     spec = get_vibrations(reg, out["geometry"])
     assert len(spec.frequencies) == 3
     assert 1400 < spec.frequencies[0] < 1800 and 3500 < spec.frequencies[2] < 4100
     assert out["G_corr_298.15K_kcal"] > out["G_corr_333.15K_kcal"]
     again = script.one(reg, sid, args, hess)              # its best geometry now has one
     assert again["status"] == "has a spectrum" and again["geometry"] == out["geometry"]
+
+
+def test_preconditioned_tightening_runs_in_double_and_refuses_single():
+    """D39: PreconLBFGS's line search cannot resolve float32 energies, so it is refused there."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("mace.calculators", reason="mace-torch not installed on this machine")
+    from mofsbu.energy.backends import MACEOmolBackend
+
+    if not (torch.cuda.is_available() and MACEOmolBackend().available()):
+        pytest.skip("needs a GPU and MACE-OMOL-0")
+    bent = [[0.0, 0.0, 0.0], [0.80, 0.62, 0.05], [-0.74, 0.55, -0.03]]
+    r = MACEOmolBackend().relax(["O", "H", "H"], bent, charge=0, multiplicity=1, fmax=0.01,
+                                optimizer="precon_lbfgs")
+    assert r.converged and r.fmax <= 0.01 and r.energy < r.initial_energy
+    with pytest.raises(ValueError, match="double precision"):
+        MACEOmolBackend(default_dtype="float32").relax(
+            ["O", "H", "H"], bent, charge=0, multiplicity=1, optimizer="precon_lbfgs")
+    with pytest.raises(ValueError, match="unknown optimizer"):
+        MACEOmolBackend().relax(["O", "H", "H"], bent, charge=0, multiplicity=1,
+                                optimizer="fire")

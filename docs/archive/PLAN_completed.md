@@ -327,7 +327,12 @@ built, and what the building turned up that the diagnosis had not.
   being treated as linear (one rigid mode leaked into water's spectrum) until the test
   against ASE's RRHO caught it; and on linear water LBFGS, which has no line search,
   stepped back uphill onto the zero-force saddle from a 0.1 Å push, so the push now
-  escalates to 0.3 Å and keeps only a result that is lower. Left (PR B): a `thermo` task
+  escalates to 0.3 Å and keeps only a result that is lower. Then the optimiser was measured
+  (Slurm jobs 108–109, 120 Cu–anthrarufin starts, WORKPLAN_energy §3a): preconditioned LBFGS in
+  float64 found the identity's lowest minimum in 6 of 8 identities against 1 of 8 for plain
+  LBFGS at the same cost, but returns NaN in float32, so screening stays float32 LBFGS and the
+  thermo tightening switched to it (D39, `optimise(optimizer="precon_lbfgs")`); with its line
+  search the first 0.1 Å push already leaves linear water's saddle. Left (PR B): a `thermo` task
   kind and spec field, and a temperature on the graph page (presets 298.15 K and
   333.15 K).
 

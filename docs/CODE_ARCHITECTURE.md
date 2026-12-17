@@ -72,7 +72,7 @@ charge, spin — travels with it in a `methods` row.
 | `geometry/_linalg.py` | Pure rotation/alignment math, one copy. **Two rotation forms on purpose** — matrix and Rodrigues are not bit-identical and frames were built with the latter | ✅ |
 | **energy/** | *How the pieces below combine — screen, select, refine, calibrate — is [`WORKPLAN_energy.md`](WORKPLAN_energy.md); MACE numbers are the screening tier* | |
 | `energy/backends.py` | The registry: a key or a fidelity rung → a backend (`get_backend`, `backend_for`, `ML_BACKENDS`), and the names scripts and tests import, re-exported | ✅ |
-| `energy/base.py` | What every backend shares: `EnergyResult`, `RelaxResult`, the `EnergyBackend` protocol, `_Base`, and `optimise` (ASE LBFGS today; the seam for another optimiser) | ✅ |
+| `energy/base.py` | What every backend shares: `EnergyResult`, `RelaxResult`, the `EnergyBackend` protocol, `_Base`, and `optimise` (`lbfgs` for screening; `precon_lbfgs`, double precision only, for the thermo tightening, D39) | ✅ |
 | `energy/xtb.py`, `energy/null.py` | GFN2-xTB through tblite (gas and ALPB); the deliberately non-physical test backend | ✅ |
 | `energy/mace.py` | MACE-MP-0 / OMOL-0 / MH-1 / POLAR-1 (S/M/L), one shared calculator per process (#104); a loader option is added in one place, `_loader_kwargs` (cuEquivariance kernels, D36). MH's head and POLAR's size are in the `MethodSpec`; every MH head is charge- and spin-blind, POLAR is given both | ✅ |
 | `energy/dft.py` | `DFTBackend`: GPU4PySCF, the `Fidelity.DFT` rung — single point, geomeTRIC relax, SMD/PCM, Mulliken spin. `check_oxidation_state` raises `oxidation_state_mismatch`. No Hessian (§3a) | ✅ |

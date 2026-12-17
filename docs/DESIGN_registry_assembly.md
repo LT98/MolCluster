@@ -898,17 +898,34 @@ coordinates.
   geometry carrying a spectrum, its own energy, its own continuum correction and its own
   G_corr, or refuses the species by name (`no_thermo`); `store_reaction_energy` refuses a
   ΔG, so one reaction row cannot mean two temperatures. Spectra come from
-  `scripts/thermo.py`: tighten to 0.01 eV/Å in single precision with a double finish, the
+  `scripts/thermo.py`: tighten to 0.01 eV/Å with preconditioned LBFGS in double (D39), the
   analytic MACE Hessian in double, and a push off any mode beyond 50i cm⁻¹ (0.1 Å, then
   0.3 Å, kept only if it finds lower ground). Measured (phase-3 Step 0, 20 Cu–anthrarufin
-  geometries): single-then-double tightening 4.35× faster than double with 0 double steps
-  and energies within 0.074 kcal/mol; the cuEquivariance Hessian 1.57× faster with
+  geometries): single-then-double LBFGS tightening was 4.35× faster than double with 0 double
+  steps and energies within 0.074 kcal/mol, but D39 took the slower optimiser for the lower
+  minimum it reaches; the cuEquivariance Hessian 1.57× faster with
   identical frequencies; the analytic Hessian within 1.2 cm⁻¹ of finite differences. The
   replaced proposal was a `thermo_corrections` table of (zpe, h_corr, g_rrho) at one
   temperature. Temperature presets 298.15 K and 333.15 K. Tests: `tests/test_thermo.py`
   (water against ASE's independent RRHO at both presets and 1 M; an analytic diatomic;
   σ of water, NH₃ and a distorted water; the theory rule; `no_thermo`; ΔG = ΔE + ΣG_corr and
   never stored; the script end to end on water, through the push).
+
+- **D39 (which optimiser relaxes what)** **Screening relaxations stay plain LBFGS in single
+  precision (D37); the tightening before a Hessian (`scripts/thermo.py`) runs preconditioned
+  LBFGS (`optimise(..., optimizer="precon_lbfgs")`: ASE's PreconLBFGS, `Exp` preconditioner
+  with A 3, r_NN 1.1 Å, r_cut 3.0 Å, Armijo line search) in double precision, and refuses
+  single.** Measured on 120 Cu–anthrarufin starts to 0.05 eV/Å: at 1.06× plain LBFGS's
+  float64 time it found the identity's lowest minimum in 6 of 8 identities against 1 of 8
+  (gap median 0.03 vs 0.47 kcal/mol, max 1.7 vs 6.9), never stepped uphill, and broke
+  bonds slightly more often (63 vs 57). In single precision it returned NaN (its curvature
+  update divided by zero at 1e-4 eV energy resolution), so it cannot serve the screening
+  tier, whose own search error (median 0.4 kcal/mol per identity with 10 starts) sits below
+  its convergence and continuum errors. The optimiser is not part of the method row, like
+  the threshold (D35). Tests: `tests/test_thermo.py::
+  test_preconditioned_tightening_runs_in_double_and_refuses_single`,
+  `::test_the_script_gives_water_its_spectrum_end_to_end` (preconditioned leaves linear
+  water's saddle on the first 0.1 Å push; plain LBFGS needs 0.3 Å).
 
 Every entry above is locked and has a test that fails if it is reversed. Revision
 history — how each one was argued and what it cost — is in

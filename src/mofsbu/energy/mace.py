@@ -221,10 +221,10 @@ class MACEBackend(_Base):
 
     def relax(self, symbols, positions, *, charge, multiplicity, solvent=None,
               fmax=DEFAULT_RELAX_FMAX, steps=DEFAULT_RELAX_STEPS,
-              on_step=None) -> RelaxResult:
+              on_step=None, optimizer: str = "lbfgs") -> RelaxResult:
         atoms = self._prepare(symbols, positions, charge, multiplicity, solvent)
         return optimise(self, atoms, symbols, charge, multiplicity, solvent, fmax, steps,
-                        on_step)
+                        on_step, optimizer=optimizer)
 
     def hessian(self, symbols, positions, *, charge, multiplicity) -> Any:
         """The analytic Hessian (eV/Å², 3N × 3N, symmetrised) at these coordinates.

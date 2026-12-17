@@ -153,7 +153,7 @@ Geometry optimisation — the caller-facing half of the energy layer (M7).
 | Name | Does | Used by |
 |---|---|---|
 | `with_relax_dtype(method, relax_dtype) -> Any` | The method row of a relaxation run at `relax_dtype`: double leaves it as it always was. | `runner` |
-| `relax_geometry(coords, symbols, *, charge, multiplicity, target, solvent, max_steps, fmax, ml_model, relax_dtype) -> RelaxResult`* | Optimise a geometry to the requested fidelity, returning coords + energy. | `runner`, `scripts/thermo.py` |
+| `relax_geometry(coords, symbols, *, charge, multiplicity, target, solvent, max_steps, fmax, ml_model, relax_dtype) -> RelaxResult`* | Optimise a geometry to the requested fidelity, returning coords + energy. | `runner` |
 | `single_point(coords, symbols, *, charge, multiplicity, target, solvent, ml_model)`* | One energy, no relaxation. The other half of what the reference scheme needs. |  |
 | `available_modes(ml_model) -> dict[str, bool]`* | Which run modes can actually execute, asked of the backends, not asserted. |  |
 | `mode_status(ml_model) -> dict[str, dict[str, Any]]`* | `available_modes` plus the reason, for a UI that has to explain a disabled option. | `runner`, `ui.builder` |
