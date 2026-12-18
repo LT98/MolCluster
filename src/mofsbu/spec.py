@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-SPEC_VERSION = 13
+SPEC_VERSION = 14
 
 # What to do with each structure once it is constructed.  Whether a mode can RUN is a
 # property of the machine, not of the spec: `energy.relax.mode_status()` asks the
@@ -339,8 +339,9 @@ class BuildSpec:
     # Precision of an ML relaxation (`energy.relax.RELAX_DTYPES`).  `float32` relaxes in
     # single precision and finishes in double, so stored energies and forces stay double;
     # its method rows say so (`relax_dtype`), so its relaxations are never reused for a
-    # double-precision run or the other way round.  Double is what every spec before v12 ran.
-    relax_dtype: str = "float64"
+    # double-precision run or the other way round.  The default from v14 (D37); every spec
+    # before v14 ran double.
+    relax_dtype: str = "float32"
     note: str = ""
 
     def __post_init__(self) -> None:
@@ -469,6 +470,10 @@ class BuildSpec:
             # field is added rather than back-filled with "mace-mp-0" because a v3 spec
             # never expressed a choice and writing one in would invent provenance.
             d.setdefault("ml_model", None)
+        if version <= 13:
+            # v13 -> v14 makes single precision the relax default (D37).  A spec that named no
+            # precision ran double, so it is migrated to double and replays its relaxations.
+            d.setdefault("relax_dtype", "float64")
         if version <= 12:
             # v12 -> v13 tightens the default relaxation from 0.20 to 0.05 eV/Å (review P1).
             # A spec that named no threshold ran 0.20, so it is migrated to 0.20 and replays

@@ -695,3 +695,14 @@ def test_the_builder_sends_the_default_relaxation_threshold():
 
     page = (ROOT / "src/mofsbu/ui/static/builder.html").read_text()
     assert float(re.search(r"relax_fmax:\s*([0-9.]+)", page).group(1)) == DEFAULT_RELAX_FMAX
+
+
+def test_the_builder_sends_the_default_relaxation_precision():
+    """Same reason, D37: an unnamed precision is migrated to the double v13 and older ran."""
+    import re
+
+    from mofsbu.spec import BuildSpec
+
+    page = (ROOT / "src/mofsbu/ui/static/builder.html").read_text()
+    sent = re.search(r"relax_dtype:\s*'([a-z0-9]+)'", page).group(1)
+    assert sent == BuildSpec.__dataclass_fields__["relax_dtype"].default
