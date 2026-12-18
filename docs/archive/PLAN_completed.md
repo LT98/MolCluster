@@ -310,7 +310,7 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
-- *(rev 89)* **Polynuclear nodes grow step by step, trace back, and relax intact (M6, D40–D43).**
+- *(rev 89)* **Polynuclear nodes grow step by step, trace back, and relax intact (M6, D40–D43, PR #123).**
   An oxide could hold one metal only: after the first it read as occupied, and the geometry for
   the rest (`bridging_metal_positions`) had no caller. `grow` tried one-point joins alone, the
   last bridge of a stepwise paddlewheel was refused, and `release` refused any ligand on two
