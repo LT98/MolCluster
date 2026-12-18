@@ -178,9 +178,7 @@ def test_growth_onto_a_second_centre_builds_and_the_separation_is_an_output(zn, 
     This is the seam M5 drew and M6 moved. One donor onto one vertex is ONE contact, and
     one contact is satisfied by a rigid move of the donor's block however many metals
     either block already carries, so the geometry is determined and the Zn···Cu that comes
-    out is a *measurement of what the joins did*. What still needs `place_multicentre` is
-    the case this path does not take: two contacts at once across centres whose separation
-    two determinants disagree about.
+    out is a *measurement of what the joins did*.
     """
     second = metal_block("Cu", 2, cn=4, geometry="square_planar")
     bridged = enumerate_constructions(zn, [acetate], degree=1).leaves[0].block

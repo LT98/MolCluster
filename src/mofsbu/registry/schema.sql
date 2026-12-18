@@ -300,7 +300,7 @@ CREATE INDEX IF NOT EXISTS ix_site_state_status ON site_state (status, ease_scal
 CREATE TABLE IF NOT EXISTS reactions (
     id                   INTEGER PRIMARY KEY,
     product_structure_id INTEGER NOT NULL REFERENCES structures(id) ON DELETE CASCADE,
-    kind                 TEXT    NOT NULL DEFAULT 'assembly',  -- ingest|assembly|reaction
+    kind                 TEXT    NOT NULL DEFAULT 'assembly',  -- ingest|assembly|reaction|relaxation|traceback
     intermediate         INTEGER NOT NULL DEFAULT 0,
     atom_map_json        TEXT,                                 -- RESERVED M5
     conditions_json      TEXT,                                 -- RESERVED M8

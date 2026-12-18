@@ -90,6 +90,23 @@ _BINDING_MODES: dict[str, tuple[BindingMode, ...]] = {
 }
 
 
+#: Donors that can bind several metals through ONE atom (a µ-oxo, -hydroxo, -alkoxo, -aqua).
+#: `mu2` in the table above does not say this: a carboxylate's `mu2` is two atoms on two metals.
+_SINGLE_ATOM_BRIDGES = frozenset({"hydroxide_O", "alkoxide_O", "phenolate_O", "aqua_O",
+                                  "thiolate_S"})
+MAX_BRIDGE_CONTACTS = 4
+
+
+def max_bridged_metals(donor_type: str, n_covalent: int) -> int:
+    """How many metals this one atom may bind: four contacts in all, its own bonds included.
+
+    So a bare oxide reaches µ4, a hydroxide µ3 and a water µ2.
+    """
+    if donor_type in _SINGLE_ATOM_BRIDGES or donor_type.startswith("halide"):
+        return max(1, MAX_BRIDGE_CONTACTS - n_covalent)
+    return 1
+
+
 def live_dof(donor_type: str) -> LiveDOF:
     return LiveDOF.TORSION_FREE if donor_type in _TORSION_FREE_DONORS else LiveDOF.TORSION_LIVE
 

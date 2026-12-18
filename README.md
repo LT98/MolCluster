@@ -10,7 +10,7 @@ everything for recall and further construction.
 | | |
 |---|---|
 | **Works** | Donor perception and protomers · mononuclear complexes, every arrangement (isomer) of a coordination sphere · step-by-step growth by `join`, stored as reaction edges · graph-derived identity, so one structure is one entry however it was built · relaxation with xTB, MACE or DFT, with a check that the bonding survived · continuum corrections (ALPB water and DMF) · reaction energies that refuse unbalanced or unjustified equations, and ΔG(T) from stored vibrational spectra · a browser GUI: registry, builder, run inspector, energy graph · runs executed by the server or by Slurm |
-| **Partly built** | Polynuclear nodes (M6): bridging and metal–metal joins build a paddlewheel; oxo-centred clusters (Fe₃O, Zn₄O) do not build yet · route evaluation (M7): a route you walk is priced, nothing enumerates routes |
+| **Partly built** | Polynuclear nodes (M6): the paddlewheel, Fe₃O and Zn₄O grow step by step and trace back to their reagents, as library calls (`assembly.join.grow`, `assembly.trace`); not from a run or a page yet · route evaluation (M7): a route you walk is priced, nothing enumerates routes |
 | **Not built** | The refine tier (M7R), which gives the first reportable energies · route search, scoring and ranking (M8) |
 
 **MACE, xTB and continuum energies are the screening tier.** They rank and triage; they are not
@@ -40,7 +40,7 @@ results to report. What is left, in order, is in
       sites/           donor perception, frames, protomers (perceive-once)
       descriptors/     per-donor / per-metal tables
       geometry/        the placer, M-L distances, clash and connectivity checks
-      assembly/        BuildingBlock, join / release, choice vector, explicit routes
+      assembly/        BuildingBlock, join / release, grow / trace-back, explicit routes
       registry/        SQLite registry + content-addressed blob store
       energy/          xTB / MACE / GPU4PySCF backends, solvation, thermochemistry, pricing
       pathways/        pricing a route of reactions

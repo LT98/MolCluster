@@ -86,7 +86,8 @@ def store_block(reg: Registry, block: Any, *, choice_vector: dict | ChoiceVector
                 leaving_ids: Iterable[int] = (),
                 fidelity: Fidelity = Fidelity.RAW, method: MethodSpec = CONSTRUCT,
                 energy: float | None = None, qc: dict | None = None,
-                l2: str | None = None, distorted: bool = False) -> Stored:
+                l2: str | None = None, distorted: bool = False,
+                kind: str = "assembly") -> Stored:
     """Persist one assembled `BuildingBlock`: identity, geometry, sites, provenance.
 
     The order is not arbitrary.  The structure row has to exist before a geometry can hang
@@ -103,13 +104,14 @@ def store_block(reg: Registry, block: Any, *, choice_vector: dict | ChoiceVector
     like one that passed, which is the distinction ground rule 9 is about.
 
     `distorted` is `put_geometry`'s: a construct pulled off its bond lengths on purpose.
+    `kind` is the provenance edge's (`assembly`, or `traceback` for a derived species).
     """
     graph, coords = block.graph, block.geometry
     cv = ChoiceVector.coerce(choice_vector)
     tag = l2 if l2 is not None else (l2_isomer_tag(graph, coords) if coords is not None
                                      else "")
 
-    prov = Provenance(kind="assembly", reagent_ids=tuple(reagent_ids), note=note,
+    prov = Provenance(kind=kind, reagent_ids=tuple(reagent_ids), note=note,
                       leaving_ids=tuple(leaving_ids),
                       choice_vector_digest=cv.digest if cv else None, depth=depth)
 

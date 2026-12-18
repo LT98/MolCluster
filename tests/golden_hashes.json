@@ -2,18 +2,19 @@
   "algo_versions": {
     "canonical_order": "ir1",
     "choice_vector": "cv2",
+    "connectivity": "conn2",
     "descriptor_tables": "1",
     "ease_model": "floor1",
     "energy_backends": "2",
     "graph_schema": "1",
     "l0_composition": "1",
     "l1_certificate": "cert1",
-    "l2_isomer_tag": "iso1",
+    "l2_isomer_tag": "iso2",
     "l3_conformer_id": "conf1",
     "perception": "3",
-    "placement": "3",
+    "placement": "6",
     "reference_scheme": "balanced2",
-    "site_state": "1",
+    "site_state": "2",
     "spin_convention": "hs1",
     "wl_index": "wl3-nx"
   },
@@ -42,8 +43,8 @@
     "btc_h3": "7f4019e92bc9cf97674d616f149c22381178f199bc3d5f2f27f8756ea55493ad",
     "cu_paddlewheel": "aed8d6a834418f38510ba7bc9512b8c59c981fbb50b9f55b1147e26f5bd3b498",
     "cyclohexane": "cd8ce12ace56900e973801bfdda1cd87ae8d08da42749dd3b99577872a5d94b0",
-    "fe3_mu3_oxo_233": "7db325e8a2cd50f3f9670745c905a269a81714c7bc85032026f14bc68aae9598",
-    "fe3_mu3_oxo_333": "9a3022deefc43daea2da49159db6b117b12372d1208b84341563c56541afadba",
+    "fe3_mu3_oxo_233": "78819e7e63e04a256e0cb833bc7a3ef4375b7189f54dbdac791dc7c78146e5ba",
+    "fe3_mu3_oxo_333": "40af2c2599f27a62b917c519ba04343803b0ffe3524c1bbded726fb207370a01",
     "fe_hexaaqua_hs": "fe13cfbf2a5b5fc2cf24368dd12bf55b86506f8ade71f8b39fcad7825bb73b21",
     "fe_hexaaqua_ls": "803670da929dc921198c1b5e88d8f0391ce9661681c9cc30529a3c66c458b59b",
     "formate": "0a3430ca0889b4c54f1ddecda886db3d95248e921c2cd84353b19263cae7e88c",
@@ -55,6 +56,6 @@
     "water": "f95165077456782a443254659ae13092afbb7d19129a95b04504825174ddb677",
     "zn2_bridged": "0431c0255c733d25f117f40d2f62038e4cb1b9078c5eaff8b367a2442ae1a907",
     "zn2_chelated": "f2a2e667e5bb4701cfa7f0cf5394ba0fc003e1f4303512421452a58243deeb85",
-    "zn4o": "562afd4641a3b68a49f96e194a1d28dcd41e0aebf4707f2de280257fc050518f"
+    "zn4o": "1601706381075fa0656cb48037ebe9241b04d2a20db89613ec4d6a68420928ef"
   }
 }

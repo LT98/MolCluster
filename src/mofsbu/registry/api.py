@@ -53,7 +53,7 @@ class RegistryError(MofsbuError):
 class Provenance:
     """A DAG edge: how this structure came to be.  Never part of its identity."""
 
-    kind: str = "assembly"          # ingest | assembly | reaction
+    kind: str = "assembly"          # ingest | assembly | reaction | relaxation | traceback
     #: Either a bare structure id, or `(structure_id, stoich)`.  A diaqua complex needs
     #: to say TWO waters: the reagent table's key is (reaction, structure, role), so a
     #: repeated bare id collapses to one row and the equation loses an atom count.

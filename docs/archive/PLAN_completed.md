@@ -310,6 +310,22 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
+- *(rev 89)* **Polynuclear nodes grow step by step, trace back, and relax intact (M6, D40–D43).**
+  An oxide could hold one metal only: after the first it read as occupied, and the geometry for
+  the rest (`bridging_metal_positions`) had no caller. `grow` tried one-point joins alone, the
+  last bridge of a stepwise paddlewheel was refused, and `release` refused any ligand on two
+  contacts. Built: `BridgingAtom`; `grow(toward=graph)` over every mode; `release` for bridges
+  and chelates, `release_metal`, `trace_back` and `store_trace`; metal–metal bonds formed or
+  broken on relaxation (`conn2`); `qc.check_intercentre`; and MACE-OMOL-0 refusing a
+  multiplicity above 11. Removed: `place_multicentre`, `Center`. The oxide of the reference
+  nodes now carries its −2, as `from_rdkit` writes it, so the L1 of `zn4o` and both `fe3_mu3_oxo`
+  fixtures moved; entries a run
+  stored did not. What building it turned up: a construction's key was a
+  *set* of steps, so the same metal added twice to one atom read as once; a released carboxylate
+  was given charge 0 instead of −1; at the other bonds' 1.10 limit a relaxed Fe₃O read as having
+  three Fe–Fe bonds, so metals use 1.05; and a formate put on inside out passes QC (noted under
+  F3). The approach-cone check is vectorised, 7.5× faster with identical answers on 6,000 random
+  cases. Measurements: `WORKPLAN_M6.md` §S3.
 - *(rev 88)* **Thermochemistry: spectra stored, free energy at any temperature (D38, PR #121).**
   Every energy so far was a 0 K electronic energy, and the critique was that nothing could be
   said at room temperature. Built: `energy/thermo.py` (Eckart-projected normal modes, σ from

@@ -10,6 +10,40 @@ you are about to reverse one and need to know what it cost last time.
 ---
 
 
+- *(2026-12-18)* **D20's last part superseded by D40, D25 revised by D42.** D20 kept a
+  multi-centre placer for oxo-centred clusters, where the bridging atom and the carboxylates ask
+  for different M···M. Relaxation closes that difference on its own, so the placer was removed
+  unwritten. D25 ruled out metal–metal bonds by distance everywhere; that now holds for
+  constructs only. Their texts as they stood:
+
+  `place_multicentre` is kept, for a measured reason rather than a blanket one: where two
+  determinants fix the same edge they disagree. A µ₃-oxo asks 3.291 Å of Fe₃ while syn-syn
+  formate offers 2.696 (0.595 Å apart); µ₄-oxo asks 3.168 Å of Zn₄O against 2.677 (0.491 Å).
+  That is **one scalar on one edge**, not a general constrained optimisation, and the
+  difference matters: a determined skeleton is *built*, an under-determined one **raises**
+  naming what is missing, and neither falls into a minimiser.
+
+  The residual is reported as strain and closed by relaxation. Averaging the two determinants
+  is specifically refused — it stores a number neither determinant asked for, and the
+  disagreement is a real property of a rigid-ligand model, not noise to be smoothed. Cost of
+  this decision, stated up front: the model is quantifiably wrong by ~0.5 Å on oxo-centred
+  clusters and says so, rather than being plausibly wrong and silent.
+
+  The one place a distance is a legitimate *input* is a **declared nucleus**, where the caller
+  states it on purpose — which is a declaration, not an inference, and so is the same rule.
+
+- **D25 (C10 resolved)** **A METAL–METAL edge is DECLARED, never inferred from distance.** At
+  2.673 Å two Cu are bonded and at 5.516 Å they are not, so a threshold looks available — and
+  taking it would be exactly the silent inference ground rule 5 forbids, applied to the one
+  field that is in the certificate. `EdgeType.METAL_METAL` is hashed into L1, so a guessed
+  edge is a guessed *identity*.
+
+  The battery settles it as data rather than as argument: the Fe₃ trimer at **3.29 Å has no
+  M–M edge** and the Cu₂ paddlewheel at **2.62 Å has one**, the two fixtures differ at L1 by
+  precisely that, and `node_cases.tsv` carries `mm_bond` as its own column saying it is a
+  chemical decision not derivable from `d_mm`. So: branch on it or declare it; never default.
+  `InterCentreConstraint.metal_metal_bond` is the input side of the same rule.
+
 - *(2026-12-16)* **D33 revised by D37 — single precision becomes the relax default.** D33's
   closing sentence read: "Opt-in: double stays the default." It now points to D37, which makes
   `relax_dtype: float32` the v14 default after the funnel capture measured it at 0.25× double

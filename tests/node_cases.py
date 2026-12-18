@@ -97,9 +97,8 @@ class NodeCase:
         """How far apart the two determinants are, where the row has both (§5).
 
         The bridging centre fixes M...M and so does the multi-atom bridge; in an
-        oxo-centred cluster they disagree, and that disagreement — not a constraint solve —
-        is M6's real work.  `None` where only one determinant exists, which is the
-        paddlewheel case and the reason it never needs `place_multicentre`.
+        oxo-centred cluster the two ideals disagree, which relaxation settles (D40).  `None`
+        where only one determinant exists, which is the paddlewheel case.
         """
         if self.d_mm_bridge is None or not self.determined:
             return None

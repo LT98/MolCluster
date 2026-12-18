@@ -26,6 +26,10 @@ from mofsbu.graph._types import EdgeType, TypedGraph
 BROKEN = 1.30
 #: A non-edge shorter than this multiple of the ideal length it would have is formed.
 FORMED = 1.10
+#: The same for two metals.  Tighter, because their radii are long: at 1.10 the Fe...Fe of a
+#: relaxed Fe3O (3.26 A) reads as a bond.  1.05 puts every reference node's whole literature
+#: window on its own side (`test_the_metal_bond_limit_separates_the_reference_nodes`, D42).
+FORMED_METAL_METAL = 1.05
 
 
 @dataclass(frozen=True)
@@ -70,7 +74,8 @@ class ConnectivityReport:
     def to_dict(self) -> dict:
         return {"changed": self.changed, "broken": [c.to_dict() for c in self.broken],
                 "formed": [c.to_dict() for c in self.formed],
-                "thresholds": {"broken": BROKEN, "formed": FORMED}}
+                "thresholds": {"broken": BROKEN, "formed": FORMED,
+                               "formed_metal_metal": FORMED_METAL_METAL}}
 
 
 def _radius(sym: str) -> float:
@@ -91,9 +96,9 @@ def connectivity_check(symbols, coords, graph: TypedGraph) -> ConnectivityReport
 
     Atom `k` of `coords` must be atom `k` of the graph; a different element at any index is
     refused, because then the comparison is between two orderings, not two bondings.
-    A METAL-METAL edge is declared, never inferred (D25): a declared one can break, but two
-    metals coming close forms nothing.  A metal-H contact forms nothing either (agostic
-    contacts are not dative bonds in this graph).
+    Two metals bond or part by distance like any other pair (D42), against the sum of their
+    covalent radii.  A metal-H contact forms nothing (agostic contacts are not dative
+    bonds in this graph).
     """
     symbols = [str(s) for s in symbols]
     xyz = np.asarray(coords, dtype=float).reshape(-1, 3)
@@ -121,16 +126,19 @@ def connectivity_check(symbols, coords, graph: TypedGraph) -> ConnectivityReport
     formed = []
     for i in range(n):
         for j in range(i + 1, n):
-            if (i, j) in edges or (metal[i] and metal[j]):
+            if (i, j) in edges:
                 continue
-            if metal[i] != metal[j]:
+            if metal[i] and metal[j]:
+                et = EdgeType.METAL_METAL
+            elif metal[i] != metal[j]:
                 if "H" in (symbols[i], symbols[j]):
                     continue
                 et = EdgeType.DATIVE
             else:
                 et = EdgeType.COVALENT
             ideal = _ideal(symbols[i], symbols[j], et, metal[i])
-            if d[i, j] < FORMED * ideal:
+            limit = ideal * (FORMED_METAL_METAL if et is EdgeType.METAL_METAL else FORMED)
+            if d[i, j] < limit:
                 formed.append(BondChange(i, j, symbols[i], symbols[j], et, float(d[i, j]),
-                                         ideal, FORMED * ideal))
+                                         ideal, limit))
     return ConnectivityReport(tuple(broken), tuple(formed))
