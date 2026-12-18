@@ -19,16 +19,10 @@ here.  What this module asks of those rows:
 * **Are the stated blockers real?**  Every `blocked_on` row is checked against the defect
   it names, so the battery cannot quietly claim to be waiting on something already fixed.
 
-**D20 governs what is an input.**  M···M is an output to validate, not a constraint to
-impose: the paddlewheel builds from well-1 frames and `kabsch` with no solver, and its
-`collision()` is `None` because only one determinant fixes its distance.  The `@m6` tests
-here are confined to the case that *does* need `place_multicentre` — an oxo-centred cluster
-where two determinants disagree by about half an ångström — and to `check_intercentre`,
-which validates afterwards.
-
-`@m6` is a STRICT xfail on `NotBuiltYet`: the suite stays green today, a stub that starts
-answering plausibly instead of raising turns red rather than passing quietly, and the moment
-S3/S6 land these XPASS and the suite fails until the marker comes off.
+**D20 and D40 govern what is an input.**  M···M is an output: constructs sit at generic
+distances and relaxation sets the real ones, so the literature windows here are what a relaxed
+node is compared with, never what a build is driven by.  Growing the nodes is
+`test_m6_growth.py`.
 """
 from __future__ import annotations
 
@@ -40,13 +34,11 @@ import pytest
 import fixtures as fx
 from mofsbu._types import AmbiguousSpecError
 from mofsbu.assembly.construct import geometry_branches, resolve_geometry
-from mofsbu.assembly.join import NotBuiltYet
 from mofsbu.electrons import combined_multiplicity
 from mofsbu.geometry.distances import BASE_MO, base_distance
 from mofsbu.geometry.embed import embed_molecule
 from mofsbu.geometry.placer import (
-    Center, InterCentreConstraint, bridging_metal_positions, place_multicentre,
-    site_vectors)
+    InterCentreConstraint, bridging_metal_positions, site_vectors)
 from mofsbu.geometry.qc import check_intercentre, clash_limit, qc
 from mofsbu.graph import EdgeType
 from mofsbu.graph.from_mol import mol_from_smiles
@@ -56,11 +48,6 @@ from node_cases import NodeCase, carboxylate_o_o, case, load_node_cases
 CASES = load_node_cases()
 GATE_CASES = [c for c in CASES if c.fixture]
 DETERMINED = [c for c in CASES if c.determined]
-
-m6 = pytest.mark.xfail(raises=NotBuiltYet, strict=True,
-                       reason="M6 S3/S6: settled interface, scheduled body.  Remove this "
-                              "marker when it has one.")
-
 
 def skeleton_mm(c: NodeCase) -> list[float]:
     """The M...M distances a bridging centre's own polyhedron produces.
@@ -104,7 +91,7 @@ def test_the_gate_targets_are_pinned_in_the_golden_hashes(golden_path):
     for c in GATE_CASES:
         assert c.fixture in golden["l1"], f"{c.fixture} has no golden L1 hash"
     assert golden["l1"]["cu_paddlewheel"].startswith("aed8d6a834418f38")
-    assert golden["l1"]["fe3_mu3_oxo_333"].startswith("9a3022deefc43dae")
+    assert golden["l1"]["fe3_mu3_oxo_333"].startswith("40af2c2599f27a62")
 
 
 # ══ 2. mechanism B: the bridging atom as a centre (§4) ═══════════════════════
@@ -254,8 +241,7 @@ def test_cn_two_now_branches_instead_of_being_determined():
 # ══ 3. mechanism A, and where the two collide (§5) ═══════════════════════════
 
 def test_the_paddlewheel_has_only_one_determinant_and_so_never_collides():
-    """Why the paddlewheel never needs `place_multicentre`, stated as a property of the
-    table rather than as a claim in a docstring: nothing but the bridges fixes its M···M,
+    """Stated as a property of the table: nothing but the bridges fixes its M···M,
     so there is no second answer to reconcile."""
     pw = case("cu_paddlewheel")
     assert pw.mechanism == "A" and not pw.has_bridging_centre
@@ -482,108 +468,9 @@ def test_a_qc_report_carries_centre_centre_findings_in_the_bad_bond_shape():
     assert "target 2.62" in str(report) and "cu_paddlewheel" in str(report)
 
 
-def test_the_multicentre_interfaces_exist_and_all_raise():
-    """Ground rule 8, with real arguments rather than the junk `test_jobs.py` passes —
-    which is the case where a stub that had quietly learned to answer would not be caught."""
-    centres, constraints = fe3_oxo_skeleton()
-    for call in (lambda: place_multicentre(centres, [], constraints),
-                 lambda: check_intercentre(np.zeros((3, 3)), constraints,
-                                           metal_idxs=[0, 1, 2])):
-        with pytest.raises(NotBuiltYet, match="M6"):
-            call()
-
-
-# ══ 7. S3 — reconciliation, the one thing place_multicentre is for ═══════════
-
-def oxo_cluster_skeleton(name: str):
-    """An oxo-centred cluster as centres + constraints.
-
-    The bridging atom is a `Center` like any other (§4) — that is the whole reframing, and
-    it is why `Center.element` is not called `metal`.
-    """
-    c = case(name)
-    centres = [Center(c.metal, cn=c.cn, local_geometry=c.local_geometry,
-                      oxidation_state=3 if c.metal == "Fe" else 2,
-                      spin_class="hs" if c.metal == "Fe" else "ls")
-               for _ in range(c.n_metals)]
-    centres.append(Center("O", cn=c.n_metals, local_geometry=c.mu_geometry, charge=-2))
-    pairs = [(i, j) for i in range(c.n_metals) for j in range(i + 1, c.n_metals)]
-    constraints = [InterCentreConstraint(p, mm_distance=c.d_mm, mm_lo=c.d_mm_lo,
-                                         mm_hi=c.d_mm_hi, metal_metal_bond=c.mm_bond)
-                   for p in pairs]
-    return centres, constraints
-
-
-def fe3_oxo_skeleton():
-    return oxo_cluster_skeleton("fe3_mu3_oxo_333")
-
-
-@m6
-@pytest.mark.parametrize("name", ["fe3_mu3_oxo_333", "zn4o"])
-def test_a_determined_skeleton_is_built_rather_than_searched(name):
-    """S3's first half. Two determinants, one answer each, and the reconciliation is
-    explicit policy — so the metals come out on the bridging centre's own polyhedron and
-    the coordinates are reproducible, not the output of a minimiser."""
-    c = case(name)
-    centres, constraints = oxo_cluster_skeleton(name)
-    result = place_multicentre(centres, [], constraints)
-    metals = [i for i, s in enumerate(result.symbols) if s == c.metal]
-    assert len(metals) == c.n_metals
-    edges = [float(np.linalg.norm(result.coords[a] - result.coords[b]))
-             for i, a in enumerate(metals) for b in metals[i + 1:]]
-    assert max(edges) - min(edges) < 1e-6, "a symmetric skeleton has one edge length"
-    assert abs(edges[0] - c.mm_from_bridging_centre()) < 0.01
-
-
-@m6
-@pytest.mark.parametrize("name", ["fe3_mu3_oxo_333", "zn4o"])
-def test_the_residual_is_reported_as_strain_and_never_averaged(name):
-    """§5 and the risk register's third row. The rigid model is wrong here by a measured
-    ~0.5 Å; the honest response is to report it and let relaxation close it, never to
-    split the difference and store a number neither determinant asked for."""
-    c = case(name)
-    result = place_multicentre(*[x for x in oxo_cluster_skeleton(name)][:1],
-                              [], oxo_cluster_skeleton(name)[1])
-    strain = result.choice_vector.get("strain") or getattr(result, "strain", None)
-    assert strain is not None, "the disagreement has to be reported, not absorbed"
-    assert abs(max(strain.values()) - c.collision()) < 0.05
-
-
-@m6
-def test_an_under_determined_skeleton_raises_rather_than_minimising():
-    """S3's exit condition, and ground rule 5. Two centres and no distance between them is
-    not a node with a default separation — it is a question nobody answered."""
-    from mofsbu._types import AmbiguousSpecError
-
-    centres = [Center("Cu", cn=5, local_geometry="square_pyramidal", oxidation_state=2,
-                      spin_class="hs") for _ in range(2)]
-    with pytest.raises(AmbiguousSpecError):
-        place_multicentre(centres, [], [InterCentreConstraint((0, 1))])
-
-
-@m6
-def test_a_centre_with_no_local_geometry_raises_rather_than_defaulting():
-    """There is no answer to "what shape is a CN-5 Cu" a placer may pick on its own: both
-    CN-5 polyhedra are real and they build different molecules."""
-    from mofsbu._types import AmbiguousSpecError
-
-    centres = [Center("Cu", cn=5, local_geometry="", oxidation_state=2, spin_class="hs")
-               for _ in range(2)]
-    with pytest.raises(AmbiguousSpecError):
-        place_multicentre(centres, [], [InterCentreConstraint((0, 1), mm_distance=2.62)])
-
-
-@m6
-def test_a_constraint_naming_a_centre_that_does_not_exist_is_refused():
-    centres, _ = fe3_oxo_skeleton()
-    with pytest.raises((ValueError, IndexError)):
-        place_multicentre(centres, [], [InterCentreConstraint((0, 99), mm_distance=3.29)])
-
-
-# ══ 8. S6 — check_intercentre on its own, so it can land before S3 ═══════════
+# ══ 7. check_intercentre: a node against its literature window ═══════════════
 #
-# These call nothing but the QC seam, so they go green as soon as `check_intercentre` has
-# a body — before any placer does.  Coordinates are written by hand for exactly that
+# Coordinates are written by hand for exactly that
 # reason: a QC test that needs a working placer to produce its input cannot fail
 # independently of it, and then it is not really testing QC.
 
@@ -597,7 +484,6 @@ def _paddlewheel_constraint() -> InterCentreConstraint:
                                  mm_hi=c.d_mm_hi, metal_metal_bond=True)
 
 
-@m6
 def test_check_intercentre_accepts_a_node_at_its_literature_distance():
     found = check_intercentre(_two_centres(case("cu_paddlewheel").d_mm),
                               [_paddlewheel_constraint()],
@@ -605,7 +491,6 @@ def test_check_intercentre_accepts_a_node_at_its_literature_distance():
     assert found == []
 
 
-@m6
 @pytest.mark.parametrize("d", [1.90, 3.60], ids=["squeezed", "stretched"])
 def test_check_intercentre_refuses_a_node_outside_its_window(d):
     """Both directions, because only one of them is ever a clash. A squeezed node might
@@ -621,7 +506,6 @@ def test_check_intercentre_refuses_a_node_outside_its_window(d):
     assert lo <= c.d_mm <= hi and found[0].source
 
 
-@m6
 def test_check_intercentre_falls_back_to_a_tolerance_when_no_window_is_given():
     """A constraint may carry only an ideal — `mm_lo`/`mm_hi` are the curated refinement of
     it, not a requirement. Absent is not zero: a missing window must not read as a

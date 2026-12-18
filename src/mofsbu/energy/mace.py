@@ -87,6 +87,8 @@ class MACEBackend(_Base):
     #: the same rung of the ladder are still two different theories
     training_set = "Materials Project (MPtrj)"
     min_mace_version = "0.3.6"
+    #: the largest multiplicity the training set holds; None = not limited, or not given one
+    max_multiplicity: int | None = None
 
     def __init__(self, *, model: str | None = None, device: str | None = None,
                  default_dtype: str = "float64") -> None:
@@ -202,6 +204,11 @@ class MACEBackend(_Base):
             # MP-0 is not asked, so there is nothing to check and pretending otherwise
             # would reject perfectly good MP-0 work on a number the model never sees.
             check_spin(list(symbols), charge, multiplicity)
+            if self.max_multiplicity is not None and multiplicity > self.max_multiplicity:
+                raise ValueError(
+                    f"{self.method} was trained on multiplicities up to {self.max_multiplicity}; "
+                    f"at {multiplicity} its energies are meaningless. Coupled centres have lower "
+                    f"total spins too: state one of those (D24, D43)")
         self._require()
         atoms = self._atoms(symbols, positions, charge=charge, multiplicity=multiplicity)
         calc = self._calculator()
@@ -269,6 +276,8 @@ class MACEOmolBackend(MACEBackend):
     loader = "mace_omol"
     default_model = "extra_large"
     training_set = "OMol25 (wB97M-V/def2-TZVPD)"
+    #: OMol25's range.  Three aligned high-spin Fe(III) (16) come out at ~1e26 eV (D43).
+    max_multiplicity = 11
     #: `mace_omol` landed in mace-torch 0.3.14; an older install imports fine and has no
     #: OMOL loader, which `available()` reports as "not installed" rather than crashing
     #: halfway through a 500-structure run.

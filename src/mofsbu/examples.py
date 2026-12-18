@@ -137,7 +137,7 @@ def fe3_mu3_oxo(valences: tuple[int, int, int] = (3, 3, 3)) -> TypedGraph:
     g = TypedGraph(charge=charge, multiplicity=int(2 * total_s + 1),
                    name=f"fe3_mu3_oxo_{tag}")
     fes = [g.add_atom("Fe", oxidation_state=v, spin_class="hs") for v in valences]
-    mu3 = g.add_atom("O")
+    mu3 = g.add_atom("O", formal_charge=-2)
     for fe in fes:
         g.add_bond(mu3, fe, DAT)
     for a, b in ((0, 1), (1, 2), (2, 0)):
@@ -160,7 +160,7 @@ def zn4o() -> TypedGraph:
     """
     g = TypedGraph(charge=0, multiplicity=1, name="zn4o")
     zns = [g.add_atom("Zn", oxidation_state=2, spin_class="ls") for _ in range(4)]
-    mu4 = g.add_atom("O")
+    mu4 = g.add_atom("O", formal_charge=-2)
     for zn in zns:
         g.add_bond(mu4, zn, DAT)
     for a, b in ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)):

@@ -11,9 +11,9 @@ Degree 1 means *complete one centre's coordination sphere*. Polynuclear and exte
 growth are not submittable from the page.
 
 The page's note says degree 1 is the only degree it submits and that polynuclear nodes are
-built from a route spec with `scripts/run_spec.py` (below). `join`, `Bridge` and
-`MetalMetal` build polynuclear products; `place_multicentre` (M6/S3) and the S7 wiring that
-makes a polynuclear node extractable and storable are still missing.
+built from a route spec with `scripts/run_spec.py` (below). `assembly.join.grow(toward=…)` and
+`assembly.trace.trace_back` build a polynuclear node step by step and take one apart (D41), but
+only as library calls: no run and no page uses them yet.
 
 ## The S4 work is not directly exposed
 

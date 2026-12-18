@@ -9,7 +9,7 @@
 wrongly* are not milestones — they are in [`BUGS.md`](BUGS.md).
 
 **Companion to** [`DESIGN_registry_assembly.md`](DESIGN_registry_assembly.md). That doc says
-*what* is being built and *why* (ledger D1–D39). This doc says *what code exists*, *in what
+*what* is being built and *why* (ledger D1–D43). This doc says *what code exists*, *in what
 order*, and *what has to be true before the next thing starts*.
 
 **Form:** dependency-ordered milestones, no calendar dates. Each has the modules it lands, an
@@ -22,7 +22,7 @@ M ≈ a week of focused evenings, L ≈ multi-week / headline cost).
 |---|---|
 | **Done** | M0 rails · M1 descriptors · M2 graph + identity · M3 registry · M3.5 viewer · M4 sites · **M5 assembly** |
 | **Partly done** | **M7** screening tier — backends, `MethodSpec`, the reference scheme, the relax runner, the `alpb:water` and `alpb:dmf` media (solvation S1–S3), `price_path`, E1 (with D30's atom links) and the funnel measurement (F0, F1) all shipped; route enumeration and the seams are open, and the regression has a harness with no recorded result |
-| **In progress** | **M6** polynuclear nodes — the first milestone that builds a real SBU. S0 closed (D20/D24/D25 called, [B12](archive/BUGS_resolved.md) fixed); the bridge and metal–metal joins are built; `WORKPLAN_M6.md` carries the slice-level detail |
+| **In progress** | **M6** polynuclear nodes — the first milestone that builds a real SBU. Paddlewheel, Fe₃O and Zn₄O grow step by step, trace back and relax intact (D40–D42); left: growing on from a relaxed node, growth as a run, and coupled spins |
 | **Started** | **M7R** refine tier (the first reportable number) — the GPU4PySCF backend (first half of E4), stage 5a and ΔG(T) from MACE Hessians (E3, D38) are built; the spin ladder, E5 and E6 remain |
 | **Then** | M8 pathways (the actual contribution) · M9 folded in opportunistically |
 
@@ -419,24 +419,7 @@ and every join in `assembly/join.py` including `Bridge` and `MetalMetal` — see
 `CODE_ARCHITECTURE.md` §2.
 
 ```python
-# geometry/placer.py — reconciliation (S3) -> M6.  SIGNATURES NOW IN THE CODE, bodies raise.
-@dataclass                    # element is NOT always a metal: a bridging atom is a centre (§4)
-class Center: element; cn; local_geometry; charge=0; oxidation_state=None; spin_class=None
-@dataclass
-class InterCentreConstraint:                                   # note the British spelling
-    centres; mm_distance; mm_lo; mm_hi; bridge_bite_deg; metal_metal_bond   # the last = C10
-    def window(self, *, tol=0.15) -> tuple[float, float] | None
-def place_multicentre(centers, joins, constraints, *, seed=0) -> PlacementResult
-#   `joins` is still UNTYPED.  WORKPLAN_M6 §7 lists `Join` as named-but-undefined, and what
-#   the placer receives from the join path is S3's call — so it stays undefined, not guessed.
-# geometry/qc.py — S6, in BadBond's shape one level up
-class BadIntercentre(NamedTuple): centres; distance; target; tol; symbols; source
-def check_intercentre(coords, constraints, *, metal_idxs, symbols=None) -> list[BadIntercentre]
-# multi-metal `to_rdkit` is S7 and is a WIDENING of the existing one, not a second function
-
-# geometry/templates.py — NOT WRITTEN.  M6's declared plan B (see §4)
-def node_template(name) -> TemplateNode          # "cu_paddlewheel", "fe3_mu3_oxo", "zn4o"
-def graft(template, joins, *, seed) -> PlacementResult
+# multi-metal `to_rdkit` is M6/S7 and is a WIDENING of the existing one, not a second function
 
 # pathways/ — M7 (WORKPLAN_M7 S2–S4): the seams and route enumeration, naive policies only
 def policy_for(kind, name) -> Policy                        # pathways/policy.py; raises listing known names
@@ -469,82 +452,36 @@ def enumerate_paths(reg, target_id, reagent_pool, *, max_steps=6) -> list[list[i
 handed forward. Two of them, the reserved-vertex placer call and the enumerator's symmetry
 collapse, are M6's.)*
 
-### M6 — Polynuclear nodes, emerging from joins · **L**
+### M6 — Polynuclear nodes, emerging from joins · **L** · *building done; three pieces left*
 
-**The framing changed before any of it was built, and the measurements are in
-[`WORKPLAN_M6.md`](WORKPLAN_M6.md).** This section described M6 as generalising the placer to
-"coordination centers + inter-center constraints" and called it the headline engineering cost.
-It is not where the cost is. A Cu paddlewheel builds QC-clean from machinery that already
-exists — well-1 site frames plus `_linalg.kabsch` — and hashes to its M2 fixture at **both L0
-and L1**, with no solver anywhere. A polynuclear node is what a sequence of joins *produces*;
-M–M distance is an **output to validate**, not an input to impose (**D20**).
+A polynuclear node is what a sequence of joins *produces* (**D20**), at generic distances that
+relaxation then corrects (**D40**). Both bridge mechanisms are built: a ligand across two metals
+(`Bridge`) and one atom on several (`BridgingAtom`, **D41**). `grow(toward=graph)` reaches the Cu
+paddlewheel, Fe₃(µ₃-O) and Zn₄O from a single metal or a bare oxide, `trace_back` takes a built
+node apart into the same kind of steps, and a metal–metal bond that forms on relaxation is filed
+as the species it became (**D42**). The slice detail and the measurements are in
+[`WORKPLAN_M6.md`](WORKPLAN_M6.md).
 
-**What the battery turned up instead — there are two bridge mechanisms, and only one is
-supported:**
+**Left:**
+1. **Growing on from a relaxed node.** `persist.load_block` refuses a relaxed polynuclear
+   geometry, because its site frames have to be re-derived from the moved atoms (S7/S8). Until
+   then a route is grown rigidly and relaxed at the end, not step by step.
+2. **Runs and the builder page.** `grow(toward=)` and `trace_back` are library calls; the runner
+   still refuses `degree > 1` and no page offers them
+   ([#112](https://github.com/LT98/MolCluster/issues/112)).
+3. **Coupled spins as a branch.** `join` adds spins, so Fe₃O comes out at multiplicity 16, which
+   MACE refuses (**D43**). The reversed-centre states have to be enumerated, not typed in
+   ([#112](https://github.com/LT98/MolCluster/issues/112), and E4's spin ladder at the DFT tier).
 
-* **A — multi-atom bridge** (carboxylate O,O; pyrazolate N,N): two donors, one per metal.
-  Geometry comes from the donors' lone-pair axes, and `site_frame(..., well=)` already knows
-  both — but `sites.model.perceive` stores only well 0, so the syn-syn bridge that makes
-  paddlewheels is unreachable. One branch away.
-* **B — single-atom bridge** (µ2-OH, µ3-O, µ4-O): one donor, two to four metals. Not
-  expressible at all: a donor with two neighbours has one axis, a bare oxo has none, and
-  `GEOMETRIES` has no bent CN-2. The fix is a reframing — **a bridging atom is a centre whose
-  vertices are metal positions** — and it lands µ3 and µ4 skeletons on the literature values
-  exactly.
-
-**Where they collide is the real work.** In a paddlewheel the bridges alone fix M···M. In an
-oxo-centred cluster the central atom fixes it too, and the two disagree — by 0.595 Å for
-Fe₃(µ₃-O) and 0.491 Å for Zn₄O. A rigid ligand cannot open its O–C–O the way a real one does,
-so this is a measured limitation, reported as strain and closed by relaxation. **This is what
-`place_multicentre` is for**, and the reason to keep it: the paddlewheel never needs it, and the
-oxo clusters cannot be built without it. It is one scalar per edge, not a general solver.
-
-**Work** — ✅ the lone-pair well as a Kind-B branch, ✅ recorded in the choice vector and
-✅ `join`'s `n_metals > 1` guard lifted, which together make a bridged dimer emerge from two
-one-contact joins at 2.673 Å. Also built since: `bridge_compatible` / `Bridge` (one ligand
-across two metals in one move), bridging atoms as centres (`bridging_metal_positions`), and the
-declared nucleus (`metal_metal_compatible` / `MetalMetal`, with `metal_metal_distance`,
-which refuses a named motif rather than guessing a bond order). **Still to build:**
-reconciliation via `place_multicentre` (S3), `check_intercentre` (S6) and multi-metal
-`to_rdkit` (S7). The first two are stubs that raise `NotBuiltYet`; `to_rdkit` still takes one
-metal.
-
-**Ground-truth targets:** a battery, not one motif — paddlewheel, under-bridged Cu₂(µ-O₂CH)₂,
-its benzoate analogue, a pyrazolate dimer, Cu₂(µ-OH)₂, Fe₃(µ₃-O) in both valence patterns, and
-Zn₄O. Between them: both mechanisms, nuclearity 2/3/4, with and without an M–M bond,
-carboxylate and not, symmetric and mixed-valence.
-
-**S0 is closed, and the battery's targets are written down before anything builds them.**
-`data/reference/node_cases.tsv` holds each cluster's mechanism, local geometry, M···M and the
-window it must land in. It is the interface for adding a case — add a row, no code changes —
-and `tests/test_m6_battery.py` checks the rows against each other, against the fixture graphs,
-and against the code's own `site_vectors`, so a typo in a target is not discovered as a clash
-out of a placer that is working correctly. One row carries `blocked_on` rather than numbers —
-[B14](BUGS_details.md#b14) for the pyrazolate bridge ([B13](archive/BUGS_resolved.md), the hydroxide
-one, is fixed and its row now has targets) — and the blockers themselves are asserted, so the battery cannot claim to be waiting on a defect
-that has been fixed. **Its numbers are typical of the named compound class, not a refinement of
-a deposited structure**: no CIF was consulted, which is why every row carries a window and why
-narrowing one against the CSD is a prerequisite for any quantitative claim it backs.
-
-**Exit gate — the strong one:** the **sequential** route (Cu₂(µ-HCOO) + HCOO) and the
-**nucleus-first** route (declare the dimer, add bridges) reach **one** node with **two**
-incoming provenance edges. That is M5's "one node, two routes" generalised to polynuclear, and
-it is M8's Path A vs Path B made buildable here. Plus: the battery builds QC-clean or is refused
-with a stated number; each cluster's M···M is within literature range; a relaxation does not
-tear a node apart — judged by E1's `connectivity_changed`, not by eye; and S5's two routes to
-the bis-formate dimer (sequential, two-on-one) are enumerated over every construction choice,
-each reaching the node in at least one QC-clean variant, with every other variant reported with
-its number. *Called 2026-10-08,* replacing "the failed route `Cu(HCOO)₂ + Cu` is refused with
-its measurement (1.46 Å)": built from the ground up both routes reach the product, and the
-1.46 Å was the *anti* binding the code was limited to before S1 (WORKPLAN_M6 §S5,
-[B27](BUGS_details.md#b27)). M6 says which routes *can* reach a node; which is favoured is an energy
-question for M7/M8.
-
-**Plan B, declared in advance (see §4):** `geometry/templates.py` — place from a stored
-reference node geometry and graft ligands onto it (`ebu_tools_v2.PaddlewheelBuilder` is the
-seed). Templates are a *geometry source*, not a second identity path — they enter through the
-same API. Trigger date **2026-10-14**, kept because the plan asks for a date rather than a mood,
-while recording that the risk it guards has largely retired.
+**Exit gate:**
+- ✅ the stepwise and nucleus-first routes reach one paddlewheel entry, each with its edges
+  (through the `relaxation` edge of D42);
+- ✅ the paddlewheel, Fe₃-µ₃-oxo and Zn₄O match their fixtures at L1, build QC-clean, and relax
+  with their bonding intact and every M···M inside its literature window (MACE-OMOL-0,
+  2026-12-18; `WORKPLAN_M6.md` §S3);
+- S5's two routes to the bis-formate dimer as a test (met by hand; `WORKPLAN_M6.md` §S5);
+- the pyrazolate bridge, blocked on [B14](BUGS_details.md#b14);
+- the three items above.
 
 ---
 
@@ -698,7 +635,6 @@ resolved only in your head is how the two documents drift apart.
 
 | Risk | Signal it's happening | Escape hatch |
 |---|---|---|
-| **M6 overruns** | the battery still will not build | switch to `geometry/templates.py` (grafting onto stored reference nodes). **Trigger: 2026-10-14** — written down at M6's start, as this row asks. Largely retired in advance: the paddlewheel builds QC-clean at 2.673 Å from existing machinery, so the constrained placer this hatch was written against is not on the critical path. What remains is reconciling oxo-centred clusters, measured at ~0.5 Å. |
 | **Two machines disagree about identity** | a fixture hash differs laptop vs. workstation | already mitigated by ground rule 10 (D16: the certificate is pure Python; no optional native package can produce a key). The golden-hash test in M2 is what catches it — do not skip it. |
 | **L3 conformer explosion** | thousands of near-identical rows per (L1, L2) | choice-vector dedup runs *before* geometric clustering; cap conformers per (L1,L2); `TORSION_FREE` sites never branch (that tag is the guard) |
 | **A screening number is read as a result** | a MACE+ALPB ΔE quoted beside a pKa or log β | ground rule 11; the recipe label on every number; the rest of the energy risks are `WORKPLAN_energy.md` §6 |
@@ -782,10 +718,7 @@ that would fail if the claim stopped being true.**
 4. **Decide whether xTB stays** before E2 fixes the screening error bar on it.
 5. **Record M7's regression stage 1** — `python scripts/regress_m7.py --refs --json …`, minutes
    on a machine with tblite — and make the C11–C14 / C16–C18 ledger calls (bookkeeping).
-6. **Work M6 in `WORKPLAN_M6.md`'s order — less critical (called 2026-10-02).** What remains is
-   reconciliation (`place_multicentre`) and `check_intercentre`, both stubs, plus widening
-   `to_rdkit` past one metal. They serve M6's oxo-centred clusters (Fe₃O, Zn₄O); the paddlewheel
-   M7 needs builds without them (D20). The plan-B trigger is **2026-10-14** (§4).
+6. **Finish M6** (§2): grow on from a relaxed node, then growth as a run, then coupled spins.
 7. **L2 follow-ups (D32, rev 70).** (c) A step aimed at one product isomer joins rigidly onto the parent
    rung, so it can clash where `place` searched the whole sphere (measured: one Ni–catechol
    step, 0.31 Å over). Under a relaxing run mode the relaxation decides; under `construct` it

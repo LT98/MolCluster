@@ -556,21 +556,8 @@ coordinates.
   the literature window a built node is measured *against* rather than a target a placer is
   driven *towards*.
 
-  `place_multicentre` is kept, for a measured reason rather than a blanket one: where two
-  determinants fix the same edge they disagree. A µ₃-oxo asks 3.291 Å of Fe₃ while syn-syn
-  formate offers 2.696 (0.595 Å apart); µ₄-oxo asks 3.168 Å of Zn₄O against 2.677 (0.491 Å).
-  That is **one scalar on one edge**, not a general constrained optimisation, and the
-  difference matters: a determined skeleton is *built*, an under-determined one **raises**
-  naming what is missing, and neither falls into a minimiser.
-
-  The residual is reported as strain and closed by relaxation. Averaging the two determinants
-  is specifically refused — it stores a number neither determinant asked for, and the
-  disagreement is a real property of a rigid-ligand model, not noise to be smoothed. Cost of
-  this decision, stated up front: the model is quantifiably wrong by ~0.5 Å on oxo-centred
-  clusters and says so, rather than being plausibly wrong and silent.
-
-  The one place a distance is a legitimate *input* is a **declared nucleus**, where the caller
-  states it on purpose — which is a declaration, not an inference, and so is the same rule.
+  The multi-centre placer this entry kept for oxo-centred clusters was never written and is
+  removed: **D40**.
 
 - **D21 (C2, geometric half)** **θ_geom = 0.15 Å, calibrated and not chosen.** The threshold
   sits in the valley between two measured populations of core-RMSD over the rigid core plus
@@ -635,17 +622,9 @@ coordinates.
   both fixtures correct instead of one of them wrong. `combined_multiplicity` keeps its job on
   the mononuclear path, where "one metal plus a closed-shell ligand set" genuinely is additive.
 
-- **D25 (C10 resolved)** **A METAL–METAL edge is DECLARED, never inferred from distance.** At
-  2.673 Å two Cu are bonded and at 5.516 Å they are not, so a threshold looks available — and
-  taking it would be exactly the silent inference ground rule 5 forbids, applied to the one
-  field that is in the certificate. `EdgeType.METAL_METAL` is hashed into L1, so a guessed
-  edge is a guessed *identity*.
-
-  The battery settles it as data rather than as argument: the Fe₃ trimer at **3.29 Å has no
-  M–M edge** and the Cu₂ paddlewheel at **2.62 Å has one**, the two fixtures differ at L1 by
-  precisely that, and `node_cases.tsv` carries `mm_bond` as its own column saying it is a
-  chemical decision not derivable from `d_mm`. So: branch on it or declare it; never default.
-  `InterCentreConstraint.metal_metal_bond` is the input side of the same rule.
+- **D25 (C10 resolved; revised by D42)** **A construct's METAL–METAL edge is declared, never
+  inferred from distance.** A build adds one only by a `MetalMetal` join. After a relaxation the
+  edge forms or breaks by distance, like any other bond (D42).
 
 - **D26** **A new spec builds co-ligand counts in a window below saturation and steps between
   them; an old spec replays the run it planned.** `BuildSpec.co_ligand_counts` is `fill` (a
@@ -937,6 +916,35 @@ coordinates.
   test_preconditioned_tightening_runs_in_double_and_refuses_single`,
   `::test_the_script_gives_water_its_spectrum_end_to_end` (preconditioned leaves linear
   water's saddle on the first 0.1 Å push; plain LBFGS needs 0.3 Å).
+
+- **D40 (what a polynuclear build owes the relaxation)** **The builder gets the bonding right at
+  generic distances; relaxation sets the distances. Nothing reconciles them in between.**
+  `place_multicentre` and `Center` are removed. Literature M···M windows
+  (`data/reference/node_cases.tsv`, `qc.check_intercentre`) are what a *relaxed* node is compared
+  with. Measured with MACE-OMOL-0 on nodes `grow` built: Fe₃O relaxes to the same 3.26 Å from a
+  generic 3.64 Å and from the literature 3.29 Å. For the same reason a bridging ligand may miss
+  its two vertices by the slack of both bonds (0.90 Å, was 0.45): at 0.45 the last bridge of a
+  stepwise paddlewheel was refused, and built it relaxes intact.
+- **D41 (one atom on several metals, and growing to a node)** **A bridging atom takes its metals
+  one join at a time (`BridgingAtom`), each on the next free vertex of the atom's own
+  polyhedron; `grow(toward=graph)` tries every mode and keeps only products that are still part
+  of that graph; `trace_back` takes a built node apart the same way in reverse.** Traced steps
+  are stored as reactions of kind `traceback`: derived from the bonding, not run. Of the
+  arrangements of one species, growth carries on the 8 whose metals a ligand can best still
+  bridge, so it can miss a node and says when it left some (`capped`). A four-contact limit per
+  bridging atom, its own bonds included. Alternative rejected: one join that places the whole
+  core, because the intermediates are the provenance.
+- **D42 (metal–metal bonds on relaxation; revises D25, extends D31)** **Two metals closer than
+  1.05 × the sum of their covalent radii after a relaxation are bonded, and the result is filed
+  as the species it became, with a `relaxation` edge.** So the stepwise and nucleus-first
+  paddlewheels meet on one entry. 1.05 and not the 1.10 of other bonds: at 1.10 the Fe···Fe of
+  Fe₃O (3.26 Å) read as three bonds; 1.05 puts every reference node's whole window on the side
+  its table says. `connectivity` version `conn2`.
+- **D43 (which spins MACE-OMOL-0 is given)** **A multiplicity above 11 is refused**, the largest
+  OMol25 reportedly holds. Measured on Fe₃O: energies are smooth to 14 and ~10²⁶ eV at 16 (three
+  aligned high-spin Fe(III)), because the model looks the multiplicity up in a table whose
+  entries up there were never trained. The centres' coupling has to be stated (D24); one Fe
+  reversed is multiplicity 6, every centre still high-spin, and it relaxes to 3.26 Å.
 
 Every entry above is locked and has a test that fails if it is reversed. Revision
 history — how each one was argued and what it cost — is in

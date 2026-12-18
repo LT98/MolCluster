@@ -23,6 +23,10 @@ is one scalar per edge rather than a general constrained optimisation.
 
 ---
 
+> **Status 2026-12-18 (rev 89).** S0–S4 and S6 are done; S3 as a decision rather than a solver
+> (D40). Where the text below says a reconciliation or `place_multicentre` is needed, read §S3.
+> Left: S5's and S7's gate tests, multi-metal `to_rdkit`, and loading a relaxed node (S7/S8).
+
 ## 1. The two mechanisms
 
 | | **A — multi-atom bridge** | **B — single-atom bridge** |
@@ -403,17 +407,28 @@ whose width disagrees with the header.
 *Exit:* ✅ µ3 and µ4 skeletons reproduce 3.291 and 3.168 Å; ✅ a µ2-OH bridge builds at 100° and
 2.988 Å; ✅ a bridging aqua reports 3.084 Å instead of zero.
 
-### S3 — reconciliation, and `place_multicentre` · **L**
+### S3 — ~~reconciliation~~ left to relaxation; growth and trace-back · ✅ **DONE (rev 89)**
 
-`Center` and `InterCentreConstraint` — named in the stub's signature and never defined.
-Skeletons that are *determined* are **built, not searched**: two centres and a distance; a µ₃
-bridge as an equilateral triangle at M···M = √3·d. An under-determined set raises
-`AmbiguousSpecError` naming what is missing, rather than falling into a minimiser. The
-reconciliation is explicit policy — which determinant wins, and the residual reported as strain
-— never a hidden average.
+Called by the user: the builder does not reconcile distances, that is relaxation's job (D40). So
+`place_multicentre` is removed, and what S3 built instead is the missing join (`BridgingAtom`),
+growth to a named node and its reverse (D41).
 
-*Exit:* Fe₃-oxo and Zn₄O build with the residual reported at the measured ~0.5 Å; the
-paddlewheel path never calls this; an under-determined constraint set refuses.
+**The half-angstrom collision of §5 closes on its own.** Nodes built by `grow` at generic
+distances, relaxed with MACE-OMOL-0 to 0.05 eV/Å (one start each):
+
+| node | route | M···M built → relaxed (Å) | literature window | bonding |
+|---|---|---|---|---|
+| Cu₂(O₂CH)₄, triplet | nucleus first | 2.64 → 2.54 | 2.50–2.75 | intact |
+| Cu₂(O₂CH)₄, triplet | stepwise | 2.67 → 2.55 | 2.50–2.75 | Cu–Cu formed: filed as the row above |
+| Zn₄O(O₂CH)₆ | metals, then formates | 3.27 → 3.22 | 3.05–3.30 | intact |
+| [Fe₃O(O₂CH)₆]⁺, multiplicity 6 | metals, then formates | 3.64 → 3.26 | 3.20–3.40 | intact |
+
+Built at the literature Fe–O of 1.90 Å instead, Fe₃O relaxes to the same 3.26 Å. Not shown: other
+ligands, a continuum, or DFT. As a singlet the paddlewheel goes to 2.43 Å, outside its window:
+the model reads a low total spin as low-spin centres, not as coupled ones (D43).
+
+`grow(toward=…)` in one call: paddlewheel 5 steps in 2 s, Fe₃O 9 steps in 37 s, Zn₄O 10 steps in
+60 s (one core). `trace_back` gives 7 species and 5 steps, 35 and 59, 53 and 106.
 
 ### S4 — the declared nucleus, and reserved vertices · **M** · ✅ **LANDED**
 
@@ -606,12 +621,10 @@ it moves to M7 (`route_energies`) and is reported at M8 (PLAN §M8). The gas-pha
 (2+/3+ ions, a proto-dimer that opens to 4–6 Å, an unmeasured step-2 barrier) are not that
 comparison.
 
-### S6 — `qc.check_intercentre` · **S**
+### S6 — `qc.check_intercentre` · ✅ **DONE (rev 89)**
 
-Validate the M···M the joins produced against the table, plus bridge angles, in the `BadBond`
-shape — measured, target, tol, source, `describe()`, `to_dict()`. A wrong M···M disqualifies a
-report from `marginal` for `BadBond`'s reason: the node was *built* wrong, and relaxing does
-not recover the geometry that was asked for.
+Compares each M···M with its literature window, in the `BadBond` shape. A report on a relaxed
+node, not a gate on a construct (D40).
 
 ### S7 — extraction, and the exit gates · **M**
 
@@ -655,7 +668,6 @@ needs S7's multi-metal `to_rdkit`; `load_block` refuses it with `NotBuiltYet` un
 | **A tolerance becomes folklore** | a bridging threshold picked from the figures in this file | those are *points*, not populations. Calibrate from the battery's distribution the way θ_geom was, and pin the separation rather than the threshold |
 | **The rigid ligand model is wrong by ~0.5 Å on oxo-centred clusters** | Fe₃-oxo and Zn₄O QC-fail on bond lengths | it is a known, measured limitation (§5): report it as strain, close it by relaxation, and never average two determinants into a number neither asked for |
 | **Identity retrofit pressure** | a proposal to add a flag to L1 so a bridge works | the M2 discrimination table is the contract. §3 shows the fixtures already match, so any pressure here is a bug elsewhere |
-| **M6 overruns** | the battery still will not build | **2026-10-14** → `geometry/templates.py` (§8g) |
 
 ---
 

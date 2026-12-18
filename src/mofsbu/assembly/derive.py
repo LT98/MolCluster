@@ -8,11 +8,12 @@ edge from the species it was built as.  The flagged geometry stays where it is, 
 
 What `derive_species` derives, and what it refuses with its reason:
 
-* a DATIVE bond formed or broken between a donor and a metal — applied to the graph;
+* a DATIVE bond formed or broken between a donor and a metal, or a METAL_METAL one between
+  two metals (D42) — applied to the graph;
 * a proton transfer — an X-H broken and a Y-H formed on the same H, X and Y non-metal,
   non-carbon atoms.  A localised atom's formal charge moves by one; a delocalised one keeps
   label 0 because its charge lives on the graph (D15), the same rule `from_rdkit` uses;
-* anything else (a covalent skeleton broken, a C-H, a metal-metal bond) is refused — it
+* anything else (a covalent skeleton broken, a C-H) is refused — it
   reads as a failed relaxation, not a species.
 
 When the result falls apart, every metal must stay in one piece, and every other piece must
@@ -85,9 +86,9 @@ def derive_species(g: TypedGraph, verdict: dict[str, Any]) -> Derived:
     for side, store in (("broken", lost), ("formed", gained)):
         for c in verdict.get(side, []):
             i, j, et = int(c["i"]), int(c["j"]), c["etype"]
-            if et == EdgeType.DATIVE.value:
+            if et in (EdgeType.DATIVE.value, EdgeType.METAL_METAL.value):
                 (remove if side == "broken" else add).append(
-                    (i, j) if side == "broken" else (i, j, EdgeType.DATIVE))
+                    (i, j) if side == "broken" else (i, j, EdgeType(et)))
                 continue
             if et == EdgeType.COVALENT.value and (c["sym_i"] == "H") != (c["sym_j"] == "H"):
                 h, x = (i, j) if c["sym_i"] == "H" else (j, i)
@@ -124,6 +125,10 @@ def derive_species(g: TypedGraph, verdict: dict[str, Any]) -> Derived:
     summary = (f"{len([r for r in remove if g.edge_type(*r) is EdgeType.DATIVE])} dative "
                f"broken, {len([a for a in add if a[2] is EdgeType.DATIVE])} dative formed, "
                f"{len(lost)} proton(s) moved")
+    mm = (sum(g.edge_type(*r) is EdgeType.METAL_METAL for r in remove),
+          sum(a[2] is EdgeType.METAL_METAL for a in add))
+    if any(mm):
+        summary += f", {mm[0]} metal-metal broken, {mm[1]} metal-metal formed"
     if len(parts) == 1:
         return Derived((Piece(new, tuple(new.nodes()), False),), summary)
 

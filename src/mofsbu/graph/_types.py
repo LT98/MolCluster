@@ -202,6 +202,9 @@ class TypedGraph:
     def edge_type(self, i: int, j: int) -> EdgeType:
         return self._g.edges[i, j]["etype"]
 
+    def bond_order(self, i: int, j: int) -> float:
+        return float(self._g.edges[i, j]["order"])
+
     def adjacency(self) -> dict[int, list[tuple[str, int]]]:
         """{atom: [(edge_type_value, neighbour), ...]} — the hashing view."""
         return {

@@ -28,6 +28,17 @@ def tetraaqua():
     return block, oxygens
 
 
+def _bonded(block):
+    """The block with its two metals bonded, so that it holds together without the ligand."""
+    from dataclasses import replace
+
+    from mofsbu.graph import EdgeType
+
+    g = block.graph.with_charge(block.graph.net_charge())
+    g.add_bond(*g.metals(), EdgeType.METAL_METAL)
+    return replace(block, graph=g)
+
+
 def _pos(block, atom):
     order = {n: k for k, n in enumerate(block.graph.nodes())}
     return np.asarray(block.geometry)[order[atom]]
@@ -57,7 +68,7 @@ def test_release_then_rejoin_is_the_same_node():
     assert identity(back.graph)["l1"] == identity(block.graph)["l1"]
 
 
-def test_a_bridge_is_refused_by_name():
+def test_releasing_a_bridge_opens_a_vertex_on_each_metal_and_carries_its_charge():
     lig = ligand_block(embed_molecule(mol_from_smiles("[O-]C=O"), seed=7), charge=-1, name="f")
     d = sorted(lig.open_donors(), key=lambda s: s.atom_idx)
     m1 = metal_block("Cu", 2, cn=4, geometry="square_planar")
@@ -65,13 +76,19 @@ def test_a_bridge_is_refused_by_name():
     free = next(s for s in first.block.open_donors() if s.atom_idx == first.atom_map[d[1].atom_idx])
     m2 = metal_block("Cu", 2, cn=4, geometry="square_planar")
     dimer = join(first.block, m2, [free], [m2.open_vacancies()[0]], mode=Mono(lone_pair=1)).block
-    with pytest.raises(ReleaseRefused, match="bridge"):
-        release(dimer, [first.atom_map[d[0].atom_idx]])
+    frag = next(list(f) for f in dimer.graph.ligand_fragments())
+    before = len(dimer.open_vacancies())
+    out = release(single := _bonded(dimer), frag)
+    assert out.ligand.graph.net_charge() == -1          # delocalised: no atom is labelled
+    assert out.block.graph.net_charge() == single.graph.net_charge() + 1 == 4
+    assert len(out.block.open_vacancies()) == before + 2
+    with pytest.raises(ReleaseRefused, match="holds the rest together"):
+        release(dimer, frag)                            # unbonded: two loose metals
 
 
 def test_an_unbound_fragment_and_a_metal_are_refused():
     block, _ = tetraaqua()
-    with pytest.raises(ReleaseRefused, match="metal is not released"):
+    with pytest.raises(ReleaseRefused, match="release_metal"):
         release(block, [block.graph.metals()[0]])
     with pytest.raises(ReleaseRefused, match="not bound to a metal"):
         release(_water(1), [0])

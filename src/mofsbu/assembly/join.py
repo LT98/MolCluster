@@ -20,10 +20,8 @@ Where the milestone stands:
   vertices of one centre.  DONE.  The verdict it places under is distance geometry (can a
   rigid ligand reach both vertices at their own bond lengths) rather than the pocket's
   frame-implied bite, and the difference matters — see `chelate_reach`.
-* `geometry.placer.place_multicentre` — RECONCILIATION, for the edges where two
-  determinants fix one M...M and disagree (D20).  Not a prerequisite for a polynuclear
-  product: a one-contact join is a rigid move however many metals either block carries,
-  so a bridge EMERGES from a sequence of them and its M...M is an output to validate.
+* `BridgingAtom` — one more metal on a donor atom that already holds one (µ-oxo, -hydroxo;
+  D41).  Distances are generic and nothing reconciles them: relaxation does (D40).
 * `bridge_compatible()` / `Bridge` — one ligand across vertices of DIFFERENT
   metals in one move.  DONE (M6/S1).  Its verdict is a DISTANCE where the chelate's is an
   angle, because two vertices on two centres have no common origin to subtend one at.
@@ -35,6 +33,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from itertools import permutations
 from typing import Any, Sequence
 
 import numpy as np
@@ -43,13 +42,13 @@ from mofsbu._types import AmbiguousSpecError, AtomMap, MofsbuError, NotBuiltYet
 from mofsbu.electrons import combined_multiplicity
 from mofsbu.graph._types import EdgeType, TypedGraph
 from mofsbu.geometry.distances import metal_donor_distance, metal_metal_distance
-from mofsbu.geometry.placer import turn_hydroxyl_h
+from mofsbu.geometry.placer import site_vectors, turn_hydroxyl_h
 from mofsbu.geometry.qc import METAL_BOND_TOL as QC_METAL_BOND_TOL
 from mofsbu.geometry._linalg import (
     angle_between as _angle_deg, axis_rotation as _axis_rotation,
     rotation_between as _rotation_between, unit as _unit,
 )
-from mofsbu.sites.frames import BindingMode, torsion_wells
+from mofsbu.sites.frames import BindingMode, max_bridged_metals, torsion_wells
 from mofsbu.sites.inherit import inherit_sites, merge_inherited
 from mofsbu.sites.model import Site, frame_lobes
 from mofsbu.sites.state import refresh_state
@@ -60,9 +59,10 @@ from mofsbu.sites.state import refresh_state
 #: it from here.  Every existing `from mofsbu.assembly.join import NotBuiltYet` still
 #: works, and none of them has to care that the definition moved.
 __all__ = ["BuildingBlock", "Compatibility", "IncompatibleJoin", "JoinResult",
-           "METAL_METAL_MODE", "NotBuiltYet", "bridge_compatible", "chelate_compatible",
-           "chelate_reach", "compatible", "grow", "join", "metal_metal_compatible",
-           "Mono", "Chelate", "Bridge", "MetalMetal"]
+           "BRIDGING_ATOM_MODE", "METAL_METAL_MODE", "NotBuiltYet", "bridge_compatible",
+           "bridging_atom_compatible", "chelate_compatible", "chelate_reach", "compatible",
+           "grow", "join", "metal_metal_compatible", "Mono", "Chelate", "Bridge",
+           "BridgingAtom", "MetalMetal"]
 
 
 @dataclass(frozen=True)
@@ -176,12 +176,15 @@ NOMINAL_D_ML = 2.0
 #: orientations) the span runs perpendicular to both bonds, and a 0.380 A mismatch came out
 #: as Cu-O 1.989 against a 1.980 target — 0.009 A, not the 0.190 a per-bond split would
 #: predict.  It went into the angles instead.  So this cannot be read as "each bond is off
-#: by half"; what it says is that a mismatch larger than the slack QC allows one bond
-#: cannot be absorbed by anything, whichever coordinate absorbs it.
+#: by half"; what it says is that a mismatch larger than the slack QC allows the two bonds
+#: together cannot be absorbed by anything, whichever coordinate absorbs it.
 #:
 #: That makes the verdict NECESSARY AND NOT SUFFICIENT, which `bridge_compatible` says in
 #: as many words.  QC remains the arbiter.
-MAX_BRIDGE_SPAN_MISMATCH_A = QC_METAL_BOND_TOL
+#:
+#: The bound is the slack of BOTH bonds (D40): at one bond's worth the fourth bridge of a
+#: stepwise paddlewheel was refused at 0.76 A, and built it relaxes with its bonding intact.
+MAX_BRIDGE_SPAN_MISMATCH_A = 2 * QC_METAL_BOND_TOL
 
 
 @dataclass(frozen=True)
@@ -508,7 +511,7 @@ def bridge_compatible(donors: Sequence[Site], vacancies: Sequence[Site], *,
     mismatch (0.183 A) placed the ligand's carbon 1.41 A from the far metal, which is a
     clash and not a bridge.  So the span test cannot rank candidates on its own and QC
     stays the arbiter; what the tolerance says is only that a mismatch bigger than the
-    slack QC allows one bond has nowhere at all to go.
+    slack QC allows the two bonds has nowhere at all to go.
 
     Frames are required and their absence RAISES, for `chelate_compatible`'s reason: the
     verdict is derived from them, and "unknown" reported as "impossible" is the mistake
@@ -694,10 +697,11 @@ def _finish(a: BuildingBlock, product: TypedGraph, map_a: AtomMap, map_b: AtomMa
 
 
 def join(a: BuildingBlock, b: BuildingBlock, sites_a: Sequence[Site],
-         sites_b: Sequence[Site], *, mode: Mono | Chelate | Bridge | MetalMetal,
+         sites_b: Sequence[Site], *,
+         mode: Mono | Chelate | Bridge | BridgingAtom | MetalMetal,
          seed: int = 0, with_geometry: bool = True) -> JoinResult:
-    """Join two blocks at their sites.  `mode` says how: `Mono`, `Chelate`, `Bridge` or
-    `MetalMetal`, each holding only what is particular to it."""
+    """Join two blocks at their sites.  `mode` says how: `Mono`, `Chelate`, `Bridge`,
+    `BridgingAtom` or `MetalMetal`, each holding only what is particular to it."""
     if isinstance(sites_a, Site) or isinstance(sites_b, Site):
         raise TypeError("join takes a sequence of sites per block: pass [site], not site")
     return mode.build(a, b, tuple(sites_a), tuple(sites_b), seed=seed,
@@ -754,10 +758,7 @@ class Mono:
         **A multi-centre product is no longer a stopping point (D20).**  One donor onto one
         vertex is one contact, and one contact is satisfied by a rigid move of the donor's
         block whatever either block already contains — so the geometry is determined and the
-        M...M that results is an OUTPUT, which is the whole of the emergence claim.  What
-        still needs `place_multicentre` is the case this function does not do: two contacts
-        that must be satisfied at once across centres whose separation two determinants
-        disagree about.
+        M...M that results is an OUTPUT, which is the whole of the emergence claim.
         """
         site_a, site_b = _one_each(sites_a, sites_b, "Mono")
         mode, torsion_well, lone_pair, roll_deg = (self.binding_mode, self.torsion_well,
@@ -1370,9 +1371,190 @@ def _perpendicular(v: np.ndarray, axis: np.ndarray) -> np.ndarray | None:
     return None if float(np.linalg.norm(out)) < 1e-9 else _unit(out)
 
 
+#: The mode string of a `BridgingAtom` join.
+BRIDGING_ATOM_MODE = "mu_atom"
+
+
+def _contacts(graph: TypedGraph, atom: int) -> tuple[list[int], list[int]]:
+    """`(covalent neighbours, bound metals)` of one atom, each in index order."""
+    near = sorted(graph.neighbors(atom))
+    return [n for n in near if not graph.is_metal(n)], [n for n in near if graph.is_metal(n)]
+
+
+def bridging_atom_compatible(donor: Site, vacancy: Site, graph: TypedGraph, *,
+                             n_metals: int, partner: str | None = None) -> Compatibility:
+    """Can this donor atom, which already binds a metal in `graph`, take one more?"""
+    mode = BRIDGING_ATOM_MODE
+
+    def no(reason: str) -> Compatibility:
+        return Compatibility(False, float("inf"), reason, mode=mode)
+
+    if donor.is_vacancy or not vacancy.is_vacancy:
+        return no("a bridging-atom join puts one donor atom on one vacant vertex")
+    covalent, metals = _contacts(graph, donor.atom_idx)
+    if not metals:
+        return no("this donor binds no metal yet; its first metal is a `Mono` join")
+    most = max_bridged_metals(donor.donor_type, len(covalent))
+    if n_metals > most:
+        return no(f"{donor.donor_type} with {len(covalent)} bonds of its own bridges at most "
+                  f"{most} metal(s), not {n_metals}")
+    if len(metals) >= n_metals:
+        return no(f"this donor already binds {len(metals)} metal(s), which is the whole "
+                  f"mu{n_metals} bridge")
+    if _frame_of(donor) is None or _frame_of(vacancy) is None:
+        return no("a site has no frame, so there is no direction to place the metal along")
+    element = graph.label(donor.atom_idx).element
+    d = metal_donor_distance(partner, element).value if partner else NOMINAL_D_ML
+    return Compatibility(True, 0.0, f"metal {len(metals) + 1} of a mu{n_metals} "
+                         f"{donor.donor_type}, at {d:.2f} A", mode=mode, wells=(0.0, 1.0),
+                         d_ml=d)
+
+
+def _vertex_bearing(axes: Sequence[np.ndarray], about: np.ndarray, well: int,
+                    ) -> np.ndarray | None:
+    """A direction perpendicular to `about` that the vertices `axes` define.
+
+    Well 0 points along the first vertex (the neighbour is eclipsed with it); well 1 points
+    midway to the nearest other vertex (staggered).  None if every vertex is along `about`.
+    """
+    flat = [p for p in (_perpendicular(a, about) for a in axes)
+            if p is not None]
+    if not flat:
+        return None
+    if well % 2 == 0 or len(flat) == 1:
+        return flat[0]
+    angles = [math.atan2(float(np.dot(np.cross(flat[0], p), about)), float(np.dot(flat[0], p)))
+              for p in flat[1:]]
+    nearest = min(angles, key=lambda a: (round(abs(a), 6), a))
+    return _rotate_about(flat[0], about, nearest / 2.0)
+
+
+def _next_bridge_direction(block: BuildingBlock, coords: np.ndarray, donor: Site,
+                           n_metals: int, well: int) -> np.ndarray:
+    """Where the donor atom's next metal goes: the free vertex of its own polyhedron.
+
+    The atom's contacts in all (its bonds and `n_metals`) pick the polyhedron: trigonal up to
+    three, tetrahedral at four.  It is turned onto the contacts already there; with one metal
+    and nothing else the turn about that bond is free, and the metal's own open vertices set
+    it, so a ligand can later span the pair.
+    """
+    g = block.graph
+    rows = {node: k for k, node in enumerate(g.nodes())}
+    covalent, metals = _contacts(g, donor.atom_idx)
+    here = coords[rows[donor.atom_idx]]
+    held = [_unit(coords[rows[n]] - here) for n in (*metals, *covalent)]
+    total = len(covalent) + n_metals
+    shape, n = ("tetrahedral", 4) if total >= 4 else ("trigonal", 3)
+    vertices = [np.asarray(v, dtype=float) for v in site_vectors(shape, n, 1.0)]
+    if len(held) == 1:
+        axes = [f[1] for s in block.sites if s.is_vacancy and s.atom_idx == metals[0]
+                and (f := _frame_of(s)) is not None]
+        bearing = _vertex_bearing(axes, held[0], well)
+        if bearing is None:
+            bearing = np.zeros(3)                 # `_triad` then picks a fixed perpendicular
+        return _triad(held[0], bearing) @ _triad(vertices[0], vertices[1]).T @ vertices[1]
+    best = None
+    for pick in permutations(range(n), len(held)):
+        rot = _triad(held[0], held[1]) @ _triad(vertices[pick[0]], vertices[pick[1]]).T
+        miss = sum(float(np.linalg.norm(rot @ vertices[v] - h)) for v, h in zip(pick, held))
+        if best is None or miss < best[0] - 1e-9:
+            free = next(v for v in range(n) if v not in pick)
+            best = (miss, rot @ vertices[free])
+    return best[1]
+
+
+@dataclass(frozen=True)
+class BridgingAtom:
+    """One more metal on a donor atom that already binds one: the single-atom bridge (D41).
+
+    `n_metals` is the bridge being built (3 for µ3); metals are added one join at a time.
+    `torsion_well` 0 eclipses the metals' vertices with each other's direction, 1 staggers
+    them: which one leaves room for a carboxylate across the pair depends on the metal's
+    polyhedron (eclipsed for tetrahedral Zn4O, staggered for octahedral Fe3O).
+    """
+
+    n_metals: int = 2
+    torsion_well: int = 0
+    roll_deg: float = 0.0
+
+    def build(self, a: BuildingBlock, b: BuildingBlock, sites_a: Sequence[Site],
+              sites_b: Sequence[Site], *, seed: int = 0,
+              with_geometry: bool = True) -> JoinResult:
+        """The donor's block stays put; the metal's block is moved onto the next vertex."""
+        site_a, site_b = _one_each(sites_a, sites_b, "BridgingAtom")
+        pair = _roles(site_a, site_b)
+        if pair is None:
+            raise IncompatibleJoin(compatible(site_a, site_b))
+        donor, vacancy = pair
+        anchor, moving = (a, b) if donor is site_a else (b, a)
+        for site, block, which in ((donor, anchor, "donor"), (vacancy, moving, "vacancy")):
+            if site not in block.sites:
+                raise ValueError(f"the {which} site is not on the block it was passed with")
+        metal = moving.graph.label(vacancy.atom_idx).element
+        verdict = bridging_atom_compatible(donor, vacancy, anchor.graph,
+                                           n_metals=self.n_metals, partner=metal)
+        if not verdict.feasible:
+            raise IncompatibleJoin(verdict)
+
+        product, map_a, map_b = _merge_parents(a, b)
+        map_anchor, map_moving = (map_a, map_b) if anchor is a else (map_b, map_a)
+        product.add_bond(map_anchor[donor.atom_idx], map_moving[vacancy.atom_idx],
+                         EdgeType.DATIVE)
+        well = int(self.torsion_well) % 2
+        choice_vector = {
+            "op": "join", "mode": BRIDGING_ATOM_MODE, "n_metals": int(self.n_metals),
+            "torsion_well": well,
+            "donor": {"atom": donor.atom_idx, "type": donor.donor_type,
+                      "element": anchor.graph.label(donor.atom_idx).element,
+                      "block": anchor.structure_id},
+            "vacancy": {"atom": vacancy.atom_idx, "slot": vacancy.slot, "metal": metal,
+                        "block": moving.structure_id},
+            "d_ml": round(float(verdict.d_ml), 6),
+            "order": "donor-block-first" if anchor is a else "metal-block-first",
+            "seed": int(seed),
+        }
+        roll = float(self.roll_deg) % 360.0
+        if roll:
+            choice_vector["roll_deg"] = round(roll, 6)
+
+        coords, moved_sites = None, moving.sites
+        if with_geometry:
+            coords, moved_sites = self._place(anchor, moving, donor, vacancy, verdict.d_ml,
+                                              well, roll)
+        return _finish(a, product, map_a, map_b, coords=coords, choice_vector=choice_vector,
+                       verdict=verdict, moving=moving, moved_sites=moved_sites, anchor=anchor,
+                       anchor_label="the bridging atom's block", consumed_anchor=[],
+                       consumed_moving=[(vacancy.atom_idx, vacancy.slot)])
+
+    def _place(self, anchor: BuildingBlock, moving: BuildingBlock, donor: Site, vacancy: Site,
+               d_ml: float, well: int, roll: float) -> tuple[np.ndarray, tuple[Site, ...]]:
+        fixed = _coords_of(anchor, "the bridging atom's block")
+        coords = _coords_of(moving, "the metal block")
+        if fixed is None or coords is None:
+            raise ValueError("a bridging-atom join needs coordinates on both blocks; pass "
+                             "with_geometry=False for the graph alone")
+        u = _next_bridge_direction(anchor, fixed, donor, self.n_metals, well)
+        rows = {node: k for k, node in enumerate(anchor.graph.nodes())}
+        here = fixed[rows[donor.atom_idx]]
+        _, metals = _contacts(anchor.graph, donor.atom_idx)
+        toward = _perpendicular(_unit(fixed[rows[metals[0]]] - here), u)
+        origin, axis, ref = _frame_of(vacancy)
+        others = [f[1] for s in moving.sites if s.is_vacancy and s.atom_idx == vacancy.atom_idx
+                  and s.slot != vacancy.slot and (f := _frame_of(s)) is not None]
+        own = _vertex_bearing(others, axis, well)
+        rot = (_triad(-u, _rotate_about(toward if toward is not None else ref, u,
+                                        math.radians(roll)))
+               @ _triad(axis, own if own is not None else ref).T)
+        target = here + float(d_ml) * u
+        moved = (rot @ (coords - origin).T).T + target
+        return moved, tuple(replace(s, frame=_transform_frame(s.frame, rot, origin, target))
+                            for s in moving.sites)
+
+
 def grow(seed_block: BuildingBlock, partners: tuple[BuildingBlock, ...], *,
          degree: int, max_products: int = 1000, seed: int = 0,
-         modes: tuple[str, ...] = (BindingMode.MONODENTATE.value,)) -> list[JoinResult]:
+         modes: tuple[str, ...] | None = None,
+         toward: TypedGraph | None = None) -> list[JoinResult]:
     """Repeatedly join partners onto a block, `degree` additions deep.
 
     This is what "iterate cluster formation to a certain degree" means, and it is a thin
@@ -1386,15 +1568,21 @@ def grow(seed_block: BuildingBlock, partners: tuple[BuildingBlock, ...], *,
     cannot say "there were more" or "every branch was refused, here is why", and both of
     those are things a caller usually needs to know before believing a short answer.
 
-    Growth ONTO a second metal centre still stops where S3 draws the line: the graph is
-    built, and positioning it waits for `geometry.placer.place_multicentre` (M6).
+    `modes` defaults to one donor onto one vertex; `construct.GROW_MODES` lists the others
+    (two-atom bridges, bridging atoms, metal-metal bonds).  **`toward` names the node to
+    reach**: every mode is then tried, and only products that are still a part of that graph
+    are kept, so a many-step growth does not enumerate what can never become it.
     """
     # Imported here, not at module scope: `construct` is built ON this module, so the
     # dependency only runs in this direction at call time.
-    from mofsbu.assembly.construct import constructions_as_joins, enumerate_constructions
+    from mofsbu.assembly.construct import (
+        GROW_MODES, constructions_as_joins, enumerate_constructions)
 
+    if modes is None:
+        modes = GROW_MODES if toward is not None else (BindingMode.MONODENTATE.value,)
     tree = enumerate_constructions(seed_block, tuple(partners), degree=degree,
-                                   modes=tuple(modes), max_products=max_products)
+                                   modes=tuple(modes), max_products=max_products,
+                                   toward=toward)
     return constructions_as_joins(tree)
 
 

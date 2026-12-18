@@ -161,27 +161,28 @@ class BadIntercentre(NamedTuple):
 def check_intercentre(coords: np.ndarray, constraints: list,
                       *, metal_idxs: list[int], symbols: list[str] | None = None,
                       ) -> list[BadIntercentre]:
-    """Validate the M...M the joins produced, and the bridge angles.  NOT IMPLEMENTED.
+    """Compare a node's centre-centre distances with their literature windows.
 
-    Ground rule 7: settled signature, scheduled body (M6, slice S6).  `constraints` is a
-    list of `geometry.placer.InterCentreConstraint`; `metal_idxs` maps a constraint's
-    centre numbers onto rows of `coords`, because a centre is an index into the NODE and an
-    atom is an index into the assembly, and conflating the two is how a two-metal node ends
-    up measuring the distance from a metal to a carboxylate carbon.
-
-    **Validate, not impose** (D20).  By the time this runs the node exists; the question is
-    whether the distance it came out at is one the chemistry allows.
-
-    This is the check `qc` cannot do today: every finding it returns is about a pair of
-    atoms that are not bonded to each other and are not a metal-donor pair, so both
-    existing checks skip them and a node built with its metals 1.9 A apart reports clean.
+    `constraints` is a list of `geometry.placer.InterCentreConstraint`; `metal_idxs` maps a
+    constraint's centre numbers onto rows of `coords`.  A report, not a gate (D40): a
+    construct sits at generic distances, so it is the relaxed geometry that is worth asking
+    about.  A pair with no stated distance is not judged.
     """
-    from mofsbu.assembly.join import NotBuiltYet
-
-    raise NotBuiltYet(
-        f"geometry.qc.check_intercentre ({len(constraints)} constraint(s)) — M6. "
-        "Nothing in qc() measures centre-centre geometry yet."
-    )
+    xyz = np.asarray(coords, dtype=float)
+    out = []
+    for c in constraints:
+        window = c.window()
+        if window is None:
+            continue
+        i, j = (metal_idxs[k] for k in c.centres)
+        d = float(np.linalg.norm(xyz[i] - xyz[j]))
+        lo, hi = window
+        if not lo <= d <= hi:
+            out.append(BadIntercentre(
+                c.centres, d, target=(lo + hi) / 2.0, tol=(hi - lo) / 2.0,
+                symbols=(symbols[i], symbols[j]) if symbols else ("", ""),
+                source="literature window" if c.mm_lo is not None else "stated distance"))
+    return out
 
 
 #: A clash this deep or shallower is a NEAR MISS: worth relaxing before it is thrown away.

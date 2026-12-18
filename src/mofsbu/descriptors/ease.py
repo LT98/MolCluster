@@ -41,6 +41,7 @@ term would have no way to tell.
 """
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass, field
 from typing import Any
@@ -213,31 +214,36 @@ def occlusion(coords: Any, site_idx: int, axis: Any, *,
 
     # A deterministic Fibonacci cap around the axis — same rays every call, so the number
     # is reproducible and two runs of the same geometry cannot disagree.
-    blocked = 0
-    cos_max = math.cos(math.radians(half_angle_deg))
     perp = _perp(axis)
     perp2 = np.cross(axis, perp)
+    rays = _cone(n_rays, half_angle_deg) @ np.stack([axis, perp, perp2])
+    rel = blockers - origin
+    along = rays @ rel.T                                 # (ray, atom)
+    if start > 0:
+        # Closest point of the segment [start, radius] to each atom.
+        nearest = np.clip(along, start, radius)
+        in_reach = np.ones_like(along, dtype=bool)
+    else:
+        nearest = along
+        in_reach = (along > 0) & (along < radius)
+    miss = np.linalg.norm(rel[None, :, :] - nearest[:, :, None] * rays[:, None, :], axis=-1)
+    return int((in_reach & (miss < radii)).any(axis=1).sum()) / n_rays
+
+
+@functools.lru_cache(maxsize=8)
+def _cone(n_rays: int, half_angle_deg: float) -> Any:
+    """The cap's rays in the (axis, perp, perp2) basis: one fixed set per cone."""
+    import numpy as np
+
+    cos_max = math.cos(math.radians(half_angle_deg))
+    out = []
     for k in range(n_rays):
         # cos(theta) uniform in [cos_max, 1] gives rays uniform over the cap's solid angle
         cos_t = cos_max + (1.0 - cos_max) * (k + 0.5) / n_rays
         sin_t = math.sqrt(max(0.0, 1.0 - cos_t * cos_t))
         phi = 2.399963229728653 * k                      # golden angle, in radians
-        ray = cos_t * axis + sin_t * (math.cos(phi) * perp + math.sin(phi) * perp2)
-        rel = blockers - origin
-        along = rel @ ray
-        if start > 0:
-            # Closest point of the segment [start, radius] to each atom.
-            t = np.clip(along, start, radius)
-            if (np.linalg.norm(rel - np.outer(t, ray), axis=1) < radii).any():
-                blocked += 1
-            continue
-        near = (along > 0) & (along < radius)
-        if not near.any():
-            continue
-        perp_dist = np.linalg.norm(rel[near] - np.outer(along[near], ray), axis=1)
-        if (perp_dist < radii[near]).any():
-            blocked += 1
-    return blocked / n_rays
+        out.append((cos_t, sin_t * math.cos(phi), sin_t * math.sin(phi)))
+    return np.array(out)
 
 
 _VDW = {"H": 1.20, "C": 1.70, "N": 1.55, "O": 1.52, "F": 1.47, "P": 1.80, "S": 1.80,

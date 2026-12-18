@@ -688,7 +688,7 @@ remainder named; **In progress** = being built now; **Planned** = not started.
 | 1.2 | automatic binding-site perception with frames, lone pairs and torsion wells | **Done** | three known typing gaps (pyrazolate, oxide, sp³ amines) |
 | 1.3 | mononuclear coordination spheres: whole-sphere placement, one-ligand growth, reserved vacancies | **Done** | shown on Ni(II) and Cu(II) (square planar to octahedral); every vertex arrangement is placed; specs cannot yet limit the isomer count, which multiplies a run about 6× |
 | 1.3 | explicit first-shell solvent through the co-ligand window | **Done** | — |
-| 1.3 | polynuclear nodes (bridged and metal–metal bonded) | **In progress** | bridging and metal–metal joins are built; validated full nodes are not |
+| 1.3 | polynuclear nodes (bridged and metal–metal bonded) | **In progress** | paddlewheel, Fe₃O and Zn₄O grow step by step and relax into their literature metal–metal windows (one start each, MACE); left: growing on from a relaxed node, growth as a run, coupled spins |
 | 1.4 | identity by composition and exact connectivity | **Done** | verification against nauty (benchmark 1) |
 | 1.4 | isomer level (cis/trans, fac/mer) | **Done** | written by every path that stores coordinates (D32); tetrahedral mirror images still share one tag |
 | 1.4 | conformer level | **Done** | the energy window is still open |

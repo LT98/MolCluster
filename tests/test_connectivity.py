@@ -13,12 +13,15 @@ import pytest
 import fixtures as fx
 from mofsbu._types import Fidelity, MofsbuError, ReferenceSchemeError
 from mofsbu.energy.reference import Term, _energy_row, energy_for_terms
-from mofsbu.geometry.connectivity import BROKEN, FORMED, connectivity_check
+from mofsbu.geometry.connectivity import (
+    BROKEN, FORMED, FORMED_METAL_METAL, connectivity_check)
+from mofsbu.geometry.distances import metal_metal_distance
 from mofsbu.graph import EdgeType, TypedGraph
 from mofsbu.registry import (MethodSpec, Registry, RegistryError, backfill_connectivity,
                              best_geometry,
                              get_structure, put_geometry, put_structure)
 from mofsbu.registry.verify import verify
+from node_cases import load_node_cases
 
 RAW = MethodSpec(code="construct", code_version="0", method="raw-construct")
 OMOL = MethodSpec(code="mace", code_version="0.3.14/extra_large", method="MACE-OMOL-0")
@@ -61,7 +64,8 @@ def test_an_intact_geometry_reports_no_change():
     g = fx.hexaaqua()
     report = connectivity_check(symbols(g), hexaaqua_coords(), g)
     assert not report.changed, report.describe()
-    assert report.to_dict()["thresholds"] == {"broken": BROKEN, "formed": FORMED}
+    assert report.to_dict()["thresholds"] == {
+        "broken": BROKEN, "formed": FORMED, "formed_metal_metal": FORMED_METAL_METAL}
 
 
 def test_a_water_drifting_off_the_metal_is_a_broken_dative_bond():
@@ -100,16 +104,31 @@ def test_a_donor_swinging_onto_the_metal_forms_a_dative_bond():
     assert [(c.i, c.j, c.etype) for c in report.formed] == [(zn, o2, EdgeType.DATIVE)]
 
 
-def test_two_metals_coming_close_form_nothing_but_a_declared_edge_can_break():
-    g = fx.zn2_bridged_formates()                 # two Zn, no declared M-M edge (D25)
+def test_two_metals_bond_and_part_by_distance():
+    """D42: against the sum of their covalent radii, like every other bond."""
+    g = fx.zn2_bridged_formates()                 # two Zn, no M-M edge
     assert not any(et is EdgeType.METAL_METAL for _u, _v, et in g.edges())
-    close = connectivity_check(symbols(g), _spread(g, g.metals(), 2.4), g)
-    assert not any(c.etype is EdgeType.METAL_METAL for c in close.formed)
+    for d_mm, bonded in ((2.4, True), (3.22, False)):          # 3.22: a relaxed Zn4O edge
+        report = connectivity_check(symbols(g), _spread(g, g.metals(), d_mm), g)
+        formed = [c for c in report.formed if c.etype is EdgeType.METAL_METAL]
+        assert bool(formed) is bonded
 
     pw = fx.cu_paddlewheel()                      # Cu-Cu declared
     far = connectivity_check(symbols(pw), _spread(pw, pw.metals(), 6.0), pw)
     assert [(c.i, c.j) for c in far.broken if c.etype is EdgeType.METAL_METAL] == \
         [tuple(pw.metals())]
+
+
+def test_the_metal_bond_limit_separates_the_reference_nodes():
+    """D42: each reference node's whole literature window falls on the side its table says."""
+    judged = 0
+    for c in load_node_cases():
+        if c.d_mm_lo is None:
+            continue
+        limit = FORMED_METAL_METAL * metal_metal_distance(c.metal, c.metal).value
+        judged += 1
+        assert (c.d_mm_hi < limit) if c.mm_bond else (c.d_mm_lo > limit), c.name
+    assert judged >= 8
 
 
 def _spread(g, metals, d_mm) -> np.ndarray:
@@ -155,7 +174,7 @@ def test_a_raw_construct_is_not_checked_and_a_relaxed_one_is(reg):
     ok = put_geometry(reg, sid, to_xyz(g, hexaaqua_coords(2.05)), fidelity=Fidelity.ML,
                       method=OMOL, energy=-10.0, converged=True, relaxed_from=raw)
     changed, detail = _verdict(reg, ok.id)
-    assert changed == 0 and detail["version"] == "conn1" and not detail["changed"]
+    assert changed == 0 and detail["version"] == "conn2" and not detail["changed"]
 
 
 def test_a_changed_geometry_is_flagged_and_never_best(reg):

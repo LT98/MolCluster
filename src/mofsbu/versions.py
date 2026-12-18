@@ -83,7 +83,9 @@ ALGO_VERSIONS: dict[str, str] = {
     "site_state":       "2",       # status rule + buried-volume convention (M4)
     # E1: which distances count as a broken graph edge or a formed non-edge
     # (`geometry.connectivity.BROKEN` / `FORMED`).  Stored in each verdict.
-    "connectivity":     "conn1",
+    # 2: two metals closer than 1.05 x their covalent radii are a formed bond (D42); `1`
+    #    formed none, so a `1` verdict on a polynuclear geometry does not report one.
+    "connectivity":     "conn2",
     # 2: pinning a donor and its outward axis leaves two rotations undetermined — the
     #    ligand's spin about the M-L axis, and the metal's swing out of the donor's
     #    plane — and `1` left both wherever the alignment arithmetic dropped them.  They
