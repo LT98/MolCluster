@@ -395,7 +395,7 @@ def test_the_relax_task_limit_is_declared(monkeypatch):
         relax_max_tasks()
 
 
-# ── single-precision relaxation is opt-in and filed apart ────────────────────
+# ── single-precision relaxation is the default and filed apart ───────────────
 
 def _relaxed_dtypes(reg):
     import json
@@ -413,7 +413,7 @@ def test_single_precision_relaxations_are_filed_and_reused_apart(reg, null_ml):
     again = run(reg, acetate_spec(run_mode="ml_go", relax_dtype="float32"))
     assert not reg.conn.execute("SELECT COUNT(*) FROM tasks WHERE run_id=? AND kind='relax'",
                                 (again["run_id"],)).fetchone()[0]      # all reused
-    double = run(reg, acetate_spec(run_mode="ml_go"))
+    double = run(reg, acetate_spec(run_mode="ml_go", relax_dtype="float64"))
     assert reg.conn.execute("SELECT COUNT(*) FROM tasks WHERE run_id=? AND kind='relax' AND "
                             "status='done'", (double["run_id"],)).fetchone()[0]  # recomputed
     assert set(_relaxed_dtypes(reg)) == {"float32", None}
@@ -429,6 +429,17 @@ def test_the_proton_couple_is_relaxed_the_runs_way(reg, null_ml, fake_solvation)
         "JOIN structure_tags t ON t.structure_id = g.structure_id "
         "WHERE t.tag = 'reference' AND g.energy IS NOT NULL").fetchall()
     assert rows and all(json.loads(r[0]).get("relax_dtype") == "float32" for r in rows)
+
+
+def test_a_new_spec_relaxes_in_single_and_an_older_one_in_double():
+    """D37: v14 defaults to single precision; a v13 spec that named none ran double."""
+    from mofsbu.spec import BuildSpec
+
+    mol = [{"name": "w", "smiles": "O", "multiplicity": 1}]
+    assert BuildSpec.from_dict({"spec_version": 14, "molecules": mol}).relax_dtype == "float32"
+    assert BuildSpec.from_dict({"spec_version": 13, "molecules": mol}).relax_dtype == "float64"
+    named = BuildSpec.from_dict({"spec_version": 13, "molecules": mol, "relax_dtype": "float32"})
+    assert named.relax_dtype == "float32"
 
 
 def test_a_version_11_spec_relaxes_in_double():

@@ -22,6 +22,10 @@ the last, and the run's identity (structure, start, stage, model).  F1 replays t
 `--sample-from raw` takes starts from raw constructs, so a registry with no relaxations yet works.
 `--shard I/N` splits the structures over N processes, one card each, and `--merge` joins them
 (`scripts/_shard.py`).
+
+A model key may carry a precision, `KEY:float32` or `KEY:float64` (MACE backends): the
+precision funnel (`--small mace_omol:float32 --large mace_omol:float64 --k-max N`) relaxes in
+single precision, deterministically as `energy.relax` does (D33), and finishes in double.
 """
 from __future__ import annotations
 
@@ -49,9 +53,37 @@ from mofsbu.registry.db import ReadOnlyRegistry                          # noqa:
 from mofsbu.runner import read_xyz                                       # noqa: E402
 
 
+class _Precise:
+    """A backend at a stated precision; single precision runs deterministically (D33)."""
+
+    def __init__(self, backend, dtype: str) -> None:
+        self._b, self._dtype = backend, dtype
+
+    def __getattr__(self, name):
+        return getattr(self._b, name)
+
+    def relax(self, *args, **kwargs):
+        if self._dtype != "float32":
+            return self._b.relax(*args, **kwargs)
+        from mofsbu.energy.relax import _deterministic_torch
+
+        with _deterministic_torch():
+            return self._b.relax(*args, **kwargs)
+
+
+def backend(key: str):
+    """`KEY` or `KEY:float32|float64` -> a backend (precision only for MACE keys)."""
+    name, _, dtype = key.partition(":")
+    if not dtype:
+        return get_backend(name)
+    if dtype not in ("float32", "float64"):
+        raise SystemExit(f"{key}: precision must be float32 or float64")
+    return _Precise(get_backend(name, default_dtype=dtype), dtype)
+
+
 def pick(con, method: str, n: int, starts: int, seed: int,
          classes: tuple[str, ...] = ("neutral", "charged")) -> list[dict]:
-    """Ni structures with at least `starts` raw starts, `n` split evenly over `classes`.
+    """Structures with a metal and at least `starts` raw starts, `n` split evenly over `classes`.
 
     A start is a raw construct that `method` relaxed; with `method == "raw"`, any raw construct.
     """
@@ -199,8 +231,8 @@ def main(argv: list[str] | None = None) -> int:
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA query_only = ON")
     reg = ReadOnlyRegistry(conn=con, store=BlobStore(a.store or a.db.parent / "store"))
-    large = get_backend(a.large)
-    smalls = {k: get_backend(k) for k in a.small}
+    large = backend(a.large)
+    smalls = {k: backend(k) for k in a.small}
     picked = _shard.take(
         pick(con, a.sample_from, a.structures, a.starts, a.seed, tuple(a.classes)), shard)
     header = {"large": large.method, "small": list(smalls), "fmax": a.fmax,

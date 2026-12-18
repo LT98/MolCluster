@@ -818,11 +818,22 @@ coordinates.
   a process's first calls. The single-precision path runs with PyTorch's deterministic
   algorithms and TorchScript fusion off (restored after), and relax workers set
   `CUBLAS_WORKSPACE_CONFIG` at start-up: 40 of 40 bit-identical across two processes, the first
-  relaxation in a process included, at 4.3× over double. Opt-in:
-  double stays the default. Tests: `tests/test_energy.py::
+  relaxation in a process included, at 4.3× over double. The default from spec v14 (D37). Tests: `tests/test_energy.py::
   test_a_single_precision_relaxation_finishes_in_double_and_says_so` (two runs bit-identical),
   `tests/test_relax_pipeline.py::test_single_precision_relaxations_are_filed_and_reused_apart`,
   `::test_the_proton_couple_is_relaxed_the_runs_way`.
+
+- **D37 (screening relaxations run in single precision)** **From spec v14 a relaxation runs
+  D33's single-precision path unless the spec names `relax_dtype: float64`; a spec written
+  before v14 that named no precision keeps the double precision it ran.** Measured on the funnel
+  capture (2026-12-16, 24 Cu–anthrarufin identities × 10 raw starts to 0.05 eV/Å): single then
+  double cost 0.25× double throughout, the double stage took 0 steps on all 240 starts, and the
+  lowest minimum per identity moved by a median 0 (one +0.10 eV, one −0.21 eV, both ways, the
+  flat-landscape scatter D33 already records). The new method rows mean a v14 run does not reuse
+  a v13 run's double relaxations; that is the price, paid once. The builder page names the
+  precision itself, as it names the threshold, because it posts `spec_version: 1`. Tests:
+  `tests/test_relax_pipeline.py::test_a_new_spec_relaxes_in_single_and_an_older_one_in_double`,
+  `tests/test_ui.py::test_the_builder_sends_the_default_relaxation_precision`.
 
 - **D34 (who executes a run, and on what)** **A run carries its hardware as a stored
   snapshot, waits as `queued` under a named owner, and is executed either by its server, one

@@ -119,7 +119,8 @@ def test_existing_relaxation_finds_what_was_computed(reg, null_ml):
     row = reg.conn.execute(
         "SELECT id, structure_id, relaxed_from FROM geometries "
         "WHERE relaxed_from IS NOT NULL LIMIT 1").fetchone()
-    found = existing_relaxation(reg, row["relaxed_from"], Fidelity.ML, row["structure_id"])
+    found = existing_relaxation(reg, row["relaxed_from"], Fidelity.ML, row["structure_id"],
+                                relax_dtype=spec().relax_dtype)
     assert found == row["id"]
 
 

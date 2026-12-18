@@ -766,11 +766,12 @@ that would fail if the claim stopped being true.**
    against 1% of unchanged ones: the derived species there are mostly construction artefacts.
    The copy counts #65 measured (4036 / 5892 `salt_study_k1`, 3122 / 4511 `THQ_run`) describe
    that pre-#69 data, not what a regenerated registry will show.
-2. **The partial-relaxation funnel, F0 → F1 first** (`WORKPLAN_energy.md` §3a). The capture tool
-   is built (`funnel_eval.py --trajectories`, rev 67); the one F0 run waits for a registry
-   regenerated after #69, sampled with `--sample-from raw`. Then every pruning, dedup and staging
-   policy is evaluated offline; F3 (stop a relaxation when its connectivity changes) now has E1
-   to stand on.
+2. **What the funnel measurement left (rev 87, `WORKPLAN_energy.md` §3a).** Duplicate-stopping
+   was measured and not built. Open for the user: (a) whether neutral C–OH donors (protonated
+   peri-OH, formic acid) are enumerated on M(II) at all — 37 % of Cu–O breaks in the capture
+   undo exactly that bond; (b) whether κ²-nitrate is missing from the enumeration; (c) whether
+   a relaxation whose bonding changes stops early (right 128 of 137 times on the capture, 54 %
+   of single-precision steps) instead of being finished and filed under D31.
 3. **The spin ladder and the oxidation-state check on the redox-active species (E4).** Stage 5a
    is done (2026-10-22, `WORKPLAN_energy.md` §3a): the four deprotonated bis-THQ species carry
    ~0.9 unpaired electrons on Ni at their DFT minimum, not the ~1.8 of a Ni(II) triplet. Before
