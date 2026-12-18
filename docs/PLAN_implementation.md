@@ -9,7 +9,7 @@
 wrongly* are not milestones — they are in [`BUGS.md`](BUGS.md).
 
 **Companion to** [`DESIGN_registry_assembly.md`](DESIGN_registry_assembly.md). That doc says
-*what* is being built and *why* (ledger D1–D29). This doc says *what code exists*, *in what
+*what* is being built and *why* (ledger D1–D39). This doc says *what code exists*, *in what
 order*, and *what has to be true before the next thing starts*.
 
 **Form:** dependency-ordered milestones, no calendar dates. Each has the modules it lands, an
@@ -21,9 +21,10 @@ M ≈ a week of focused evenings, L ≈ multi-week / headline cost).
 | | |
 |---|---|
 | **Done** | M0 rails · M1 descriptors · M2 graph + identity · M3 registry · M3.5 viewer · M4 sites · **M5 assembly** |
-| **Partly done** | **M7** screening tier — backends, `MethodSpec`, the reference scheme, the relax runner, the `alpb:water` medium (solvation S1–S3) `price_path` and E1 (with D30's atom links) all shipped; route enumeration and the seams are open, and the regression has a harness with no recorded result |
+| **Partly done** | **M7** screening tier — backends, `MethodSpec`, the reference scheme, the relax runner, the `alpb:water` and `alpb:dmf` media (solvation S1–S3), `price_path`, E1 (with D30's atom links) and the funnel measurement (F0, F1) all shipped; route enumeration and the seams are open, and the regression has a harness with no recorded result |
 | **In progress** | **M6** polynuclear nodes — the first milestone that builds a real SBU. S0 closed (D20/D24/D25 called, [B12](archive/BUGS_resolved.md) fixed); the bridge and metal–metal joins are built; `WORKPLAN_M6.md` carries the slice-level detail |
-| **Then** | **M7R** refine tier (the first reportable number) · M8 pathways (the actual contribution) · M9 folded in opportunistically |
+| **Started** | **M7R** refine tier (the first reportable number) — the GPU4PySCF backend (first half of E4), stage 5a and ΔG(T) from MACE Hessians (E3, D38) are built; the spin ladder, E5 and E6 remain |
+| **Then** | M8 pathways (the actual contribution) · M9 folded in opportunistically |
 
 ```
 [M0 · M1 · M2 · M3 · M3.5 · M4 · M5 — done] ─► M6 polynuclear ─────────────────┐
@@ -591,10 +592,9 @@ the old number and the new one, not an endorsement of the old scheme.
 
 **What M7R is.** Stage 5 and stage 6 of [`WORKPLAN_energy.md`](WORKPLAN_energy.md): **E3** (MACE
 Hessian → `vibrations` and ΔG(T) — built, D38; the task kind and the page are left), **E4** (the GPU4PySCF
-`DFTBackend` with the spin and oxidation-state checks), **E5** (`escalation_set` and the `refine`
-task kind) and **E6** (calibration). Its first step is installing GPU4PySCF in `ebu` and
-answering WORKPLAN_energy §3a's list (SMD, VV10, unrestricted KS for Ni(II), memory on 20 GB,
-exclusive use of the card) before E4 is sized. The escalation unit is the equation, so the two
+`DFTBackend` with the spin and oxidation-state checks — built; the `smd:water` producer and the
+spin ladder are left), **E5** (`escalation_set` and the `refine` task kind) and **E6**
+(calibration; its pKa and Cu log β benchmark is designed, C22). The escalation unit is the equation, so the two
 demo routes escalate as a closed set (~15 species, ~45 DFT jobs).
 
 **Exit gate:**
@@ -663,21 +663,22 @@ milestone lands, not as a block at the end.
 
 | Gate | Milestone | Forced by | What you need in hand to decide |
 |---|---|---|---|
-| **C2** — L3 thresholds (θ_geom **called**, energy window open) | **M7**, at stage-2 pruning (`WORKPLAN_energy.md` stage 2 proposes 0.25 eV within an identity) | conformer pruning can't run without the window | θ_geom = 0.15 Å, calibrated. The window waits on [B9](BUGS_details.md#b9) — the measurement available today is contaminated by the rigid-core defect — and on the E-MH relaxer, since it is a window in that model's energies |
+| **C2** — L3 thresholds (θ_geom **called**, energy window open) | **M7**, at stage-2 pruning (`WORKPLAN_energy.md` stage 2 proposes 0.25 eV within an identity) | conformer pruning can't run without the window | θ_geom = 0.15 Å, calibrated. The window waits on [B9](BUGS_details.md#b9) — the measurement available today is contaminated by the rigid-core defect — and on the relaxer call, since it is a window in that model's energies |
 | **C6** — barrier proxy | **M8**, before the first path score | `PathScore.max_barrier` needs a definition | whether the paddlewheel A-vs-B ordering is stable under the cheap proxies alone |
 | **C7** — partner dependence | **M8**, alongside C6 | `ease(site, partner)` is called at query time | how many (site, partner) pairs you actually intend to screen — the factorization only pays off if that number is large |
 | **C11–C14** — how a policy is named, what a verdict records, which archived duplicate is the reference, what the calculator check means | **M7**, WORKPLAN_M7 S0 | the first seam | recommendations in `WORKPLAN_M7.md` §7; none has a ledger entry yet |
 | **C16–C18** — where a medium is recorded, the ML + xTB composite, charge separation | **M7**, solvation S0 | already built provisionally (S1–S3) | nothing new — the calls are bookkeeping for code that exists |
 | **C19–C21** — explicit shells, their count, the proton reference | **M7** (the E2 pricing rules) and after **M7R** (shells, S4–S6) | E2; then S4 | partly called 2026-09-28 (`WORKPLAN_solvation.md` §3a); the stopping tolerance for frozen clusters is S5's |
 | **Does xTB stay** | **M7**, before E2 fixes the screening error bar | E2 computes the ALPB–GBSA spread | `WORKPLAN_energy.md` §3a — xTB is the only screening-rung continuum, so dropping it removes C17's composite; recommendation: keep it narrowly |
-| **E-MH outcome** — which model relaxes, which evaluates | **M7** | stage 2 of every run | the E-MH study (planned, not run); a charge-blind MH head ends it early |
+| **E-MH outcome** — which model relaxes, which evaluates | **M7** | stage 2 of every run | the study is done: MH-1 is out (charge- and spin-blind); POLAR-1-L and OMOL-0 are not separated by stage 5a, so the call rests on cost. OMOL-0 stays until it is made |
 
 *Resolved: C1 → D10 · C4 → D12 · C5 → D18 · C8 → curated tables · C9 → D24 (multiplicity is
 stated, because coupling is not derivable) · C10 → D25 (an M–M edge is declared, never inferred
 from distance) · C15 → D29 (a `place` edge cites nothing).*
 
-*Called 2026-09-29 by the user, not yet built, so without a D-number:* relaxation moves to
-MACE-MH (after E-MH); the DFT backend is GPU4PySCF; M7 and M7R are separate milestones.
+*Called 2026-09-29 by the user, without a D-number:* the DFT backend is GPU4PySCF (built); M7
+and M7R are separate milestones. The same call moved relaxation to MACE-MH; the E-MH study then
+ruled MH-1 out as the relaxer.
 
 **D-numbers.** Three plans say "D-TBD" or "next free" (WORKPLAN_M7's C11–C14, the solvation and
 energy workplans). Numbers are taken in merge order from **D30**; a plan never reserves one in
@@ -824,5 +825,3 @@ that would fail if the claim stopped being true.**
 ### Reminders — done when their trigger lands, not before
 
 - `docs/gui/05_graph.md`'s pivot text — when C6's reference-intermediate labelling ships.
-- `CODE_ARCHITECTURE.md` backend rows and `README.md`'s `MOFSBU_ML_MODEL` aliases — when MACE-MH
-  or GPU4PySCF land.

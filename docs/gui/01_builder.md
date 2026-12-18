@@ -114,7 +114,7 @@ Two choices, and the page never hides either:
   sets it), CPUs (at least the worker count, at most `MOFSBU_MAX_WORKERS`), memory and time
   limit (blank = the partition's defaults). The page shows the queue's current CPU load and
   whether Slurm schedules the cards: with GRES it assigns the number of cards the device
-  choice implies; without it (this workstation) the chosen card is exported to the job and
+  choice implies; without it the chosen card is exported to the job and
   **not enforced**, so check the card list first. The job is named `mofsbu-run:ID` in
   `squeue` and `sq`, writes its log to `<database folder>/slurm/run-ID-JOB.out`, sizes its
   workers from its allocation, and keeps going when the server stops.

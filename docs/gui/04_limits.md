@@ -41,8 +41,8 @@ pairs only and has no control for it. Edit the spec file to use it.
 4× faster on Cu–anthrarufin complexes, with double-precision energies, and repeatable
 (deterministic kernels, TorchScript fusion off). It is the default from spec v14 (D37), and the
 builder page sends it explicitly, since it posts `spec_version: 1`; double precision
-(`"float64"`) is spec-file only. Its relaxations are filed under their own method rows, so a run in one precision does not
-reuse the other's.
+(`"float64"`) is spec-file only. Its relaxations are filed under their own method rows, so a run
+in one precision does not reuse the other's.
 
 ## Solvation media are spec-file only
 
@@ -126,9 +126,9 @@ produces **activation states and sites only**.
 
 ## Run modes depend on what is installed
 
-`dft_go` has no backend wired. `ml_go` and `xtb_go` are offered only when their backend
-imports here — `mode_status()` decides, and the page reports `available: false` with a
-note rather than failing at submit time. The `ml_go` model picker lists only installed
+`ml_go`, `xtb_go` and `dft_go` are offered only when their backend can run here: MACE, tblite, or
+GPU4PySCF with a declared CUDA device. `mode_status()` decides, and the page reports
+`available: false` with a note rather than failing at submit time. The `ml_go` model picker lists only installed
 models.
 
 ## With "All N GPUs", DFT needs at least two workers
@@ -193,10 +193,11 @@ A run goes where you send it (D34); nothing picks hardware or reorders work for 
 - **One run at a time per server.** Runs submitted to the server wait in order of
   submission. There is no reordering and no priority; stop a queued run and resubmit it to
   change its place.
-- **Slurm does not schedule the cards here.** The workstation's node declares no GPU GRES,
-  so a Slurm run's card is exported to the job, not reserved: two jobs can be given the same
-  card. Check the card list on the builder page. Configuring GRES (with `ConstrainDevices`)
-  makes Slurm assign them, and the page then says so.
+- **Slurm schedules the cards only where the node declares them.** With GPU GRES (and
+  `ConstrainDevices`) Slurm assigns the cards and a job sees only its own. Without it a Slurm
+  run's card is exported to the job, not reserved, so two jobs can be given the same one: check
+  the card list on the builder page, which says which case applies. Runs in this server are
+  outside the queue either way.
 - **A queued run in a stopped server is not restarted.** It becomes `interrupted` and waits
   for a resume. A Slurm run is the one that survives a server restart.
 - **No automatic placement.** Nothing chooses between the server and Slurm, a partition, or

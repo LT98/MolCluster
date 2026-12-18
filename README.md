@@ -1,45 +1,68 @@
-# MOF SBU — assembly + structure registry
+# MolCluster (`mofsbu`) — assembly and structure registry for MOF SBUs
 
 A method to predict and guide MOF synthesis design by building structures from molecules:
-activate molecules at viable sites, expand structures indefinitely by joining more building
-blocks, evaluate synthesis-route viability (reagents -> product, with intermediates and
-conditions), and store everything for recall and further construction.
+activate molecules at viable sites, expand structures by joining more building blocks, evaluate
+synthesis-route viability (reagents → product, with intermediates and conditions), and store
+everything for recall and further construction.
 
-**Agent/developer workflow:** [`AGENTS.md`](AGENTS.md) is the short operational guide for
-task routing, safe search scope, environment selection, validation, and Git/data hygiene.
+## Status
 
-**Documentation** — four active files, each holding only what is still live. Anything finished
-moves to [`docs/archive/`](docs/archive).
+| | |
+|---|---|
+| **Works** | Donor perception and protomers · mononuclear complexes, every arrangement (isomer) of a coordination sphere · step-by-step growth by `join`, stored as reaction edges · graph-derived identity, so one structure is one entry however it was built · relaxation with xTB, MACE or DFT, with a check that the bonding survived · continuum corrections (ALPB water and DMF) · reaction energies that refuse unbalanced or unjustified equations, and ΔG(T) from stored vibrational spectra · a browser GUI: registry, builder, run inspector, energy graph · runs executed by the server or by Slurm |
+| **Partly built** | Polynuclear nodes (M6): bridging and metal–metal joins build a paddlewheel; oxo-centred clusters (Fe₃O, Zn₄O) do not build yet · route evaluation (M7): a route you walk is priced, nothing enumerates routes |
+| **Not built** | The refine tier (M7R), which gives the first reportable energies · route search, scoring and ranking (M8) |
+
+**MACE, xTB and continuum energies are the screening tier.** They rank and triage; they are not
+results to report. What is left, in order, is in
+[`docs/PLAN_implementation.md`](docs/PLAN_implementation.md); what the GUI cannot do is in
+[`docs/gui/04_limits.md`](docs/gui/04_limits.md).
+
+## Documentation
 
 | | |
 |---|---|
 | [`docs/CODE_ARCHITECTURE.md`](docs/CODE_ARCHITECTURE.md) | the map: module table, invariants, known seams. Start here |
-| [`docs/BUGS.md`](docs/BUGS.md) | bug checklist, one line per bug, details in [`docs/BUGS_details.md`](docs/BUGS_details.md); new bugs are [GitHub issues](https://github.com/LT98/MolCluster/issues?q=is%3Aissue+is%3Aopen+label%3Abug) labelled `bug` |
-| [`docs/PLAN_implementation.md`](docs/PLAN_implementation.md) | what is left to build: API signatures, remaining milestones, open decision gates |
-| [`docs/DESIGN_registry_assembly.md`](docs/DESIGN_registry_assembly.md) | why: decision ledger D1–D18, open checkpoints |
+| [`docs/gui/`](docs/gui/00_overview.md) | what each page does, the HTTP API, and the limits |
+| [`docs/PLAN_implementation.md`](docs/PLAN_implementation.md) | what is left to build: remaining milestones, open decision gates |
+| [`docs/DESIGN_registry_assembly.md`](docs/DESIGN_registry_assembly.md) | why: the decision ledger (D1…) and open checkpoints (C…) |
+| [`docs/WORKPLAN_energy.md`](docs/WORKPLAN_energy.md) | the energy pipeline, from screening to a reportable number |
+| [`docs/reports/PROJECT_PLAN.md`](docs/reports/PROJECT_PLAN.md) | the presentation-level view: aims, comparison with existing tools, benchmarks |
+| [`docs/BUGS.md`](docs/BUGS.md) | bug checklist; new bugs are [GitHub issues](https://github.com/LT98/MolCluster/issues?q=is%3Aissue+is%3Aopen+label%3Abug) labelled `bug` |
+| [`docs/archive/`](docs/archive) | finished milestones, resolved bugs and the changelog |
+| [`AGENTS.md`](AGENTS.md) | the developer and agent workflow |
 
 ## Layout
 
     src/mofsbu/        the package
-      graph/           typed molecular graph + canonicalization (L0-L1)
-      identity/        composite L0-L3 key + hashing
-      sites/           donor perception, frames + live-DOF tags (perceive-once)
-      geometry/        multi-center placer, fidelity-laddered geometries
-      registry/        SQLite registry + content-addressed blob store
-      energy/          xTB / MACE-MP-0 / MACE-OMOL-0 backends
+      graph/           typed molecular graph + canonicalization
+      identity/        composite L0-L3 key: composition, graph, isomer, conformer
+      sites/           donor perception, frames, protomers (perceive-once)
       descriptors/     per-donor / per-metal tables
-      assembly/        BuildingBlock, frame-alignment join, choice-vector
-      pathways/        reactions + pathway scoring
-    docs/              design doc + archived study reports
-    tests/  scripts/   tests and drivers
-    data/              (git-ignored) registry.db, blob store, outputs
-    legacy/            archived pre-rewrite code (reference / salvage)
+      geometry/        the placer, M-L distances, clash and connectivity checks
+      assembly/        BuildingBlock, join / release, choice vector, explicit routes
+      registry/        SQLite registry + content-addressed blob store
+      energy/          xTB / MACE / GPU4PySCF backends, solvation, thermochemistry, pricing
+      pathways/        pricing a route of reactions
+      ui/              the four GUI pages and their HTTP API
+      spec.py          a run as data; runner.py plans and executes it; slurm.py submits it
+    scripts/  tests/   command-line drivers and the test suite
+    launch/            double-click launchers for the GUI
+    docs/              see above
+    data/              (git-ignored, except data/reference/) registries, blob stores, outputs
+    legacy/            archived pre-rewrite code (reference only)
 
-## Setup (both machines)
+## Setup
 
     conda env create -f environment.yml
     conda activate mofsbu
-    pip install -e .        # editable install of the package
+    pip install -e .        # optional: the scripts/ launchers work without it
+
+If the install fails with *"build backend is missing the 'build_editable' hook"*, the
+environment's setuptools predates PEP 660 — `pip install -U setuptools` and retry.
+
+That covers construction, the GUI and xTB. The ML and DFT backends are separate installs; see
+[Energies](#energies).
 
 ## Starting the viewer (no terminal needed)
 
@@ -67,8 +90,8 @@ give you one. The environment is found by trying the name in `environment.yml`, 
 so an environment created under a different name still works. Override it directly if you
 prefer: `MOFSBU_PYTHON=/path/to/envs/NAME/bin/python ./launch/mofsbu.sh`.
 
-Device and database are also changeable **inside the page** (`/builder`), so neither one
-needs a restart or a flag. See "Choosing hardware and database" below.
+Device and database can also be changed **inside the page** (`/builder`), so neither needs a
+restart or a flag. See [Choosing hardware and database](#choosing-hardware-and-database-builder).
 
 **Access token.** Every account on a machine can reach `127.0.0.1`, so the server answers only
 to its user's token, kept in `~/.config/mofsbu/ui-token` (created `0600` on first start;
@@ -76,27 +99,29 @@ to its user's token, kept in `~/.config/mofsbu/ui-token` (created `0600` on firs
 the browser keeps a cookie after that; `--open` opens the tokenised URL. Scripts send an
 `X-Mofsbu-Token` header. `--no-token` serves without one, for development only.
 
-## Running things (development)
+## Running things from a shell
 
 Always run from the **repo root**, never from inside `src/` or a package folder: Python puts the
 current directory first on `sys.path`, and a package folder on the path shadows stdlib modules.
-(Our modules are named `_types.py` rather than `types.py` for exactly this reason.)
 
-    conda activate mofsbu
-    python -m pytest                              # the gate — must pass on both machines
-    python scripts/seed_demo_registry.py          # demo data for the viewer
-    python scripts/viewer.py                      # the viewer — no install, no arguments
+    python scripts/viewer.py                      # the GUI, no arguments needed
+    python scripts/seed_demo_registry.py          # demo data for it
+    python scripts/run_spec.py SPEC.json --db DB --status     # plan and execute a build spec
+    python scripts/verify_registry.py --db DB     # check a registry against itself
 
-The `scripts/` launchers put `src` on the path themselves, so a fresh clone works immediately.
-For the shorter commands, install the package once per machine:
+`data/reference/spec_*.json` are worked example specs. After `pip install -e .`, `mofsbu-ui` and
+`python -m mofsbu.ui` also start the GUI. It finds the registry itself: the real one if it exists,
+otherwise the demo. A relative `--db` is resolved against the working directory, then
+`MOFSBU_DATA`, then the repo root.
 
-    pip install -e .
-    python -m mofsbu.ui
-    mofsbu-ui
+These work on an existing registry:
 
-Both find the registry themselves: the real one if it exists, otherwise the demo. A relative
-`--db` is resolved against the working directory, then `MOFSBU_DATA`, then the repo root, so the
-command behaves the same wherever it is run from.
+| Script | What it adds |
+|---|---|
+| `solvate.py` | a continuum correction (`--medium alpb:water` or `alpb:dmf`) to every converged ML energy |
+| `thermo.py` | vibrational spectra for chosen species, so their reactions can be priced as ΔG(T) |
+| `link_protomers.py` | a balanced deprotonation edge from each protomer to its parent |
+| `route_report.py` | a report on what relaxation did to the species of a spec's explicit routes |
 
 **Running a branch next to `main`.** A checkout serves the branch that is checked out in it, so
 running a branch is running the viewer *from that directory* on a port of its own:
@@ -114,37 +139,6 @@ code is not the code answering. Restart to move it.
 Give each server its own `--db` as well as its own port. Two checkouts pointed at one registry
 is one registry with structures from two versions of the recipe in it, and only
 `algo_versions` would say so afterwards.
-
-## Reading a run (`/runs`)
-
-The console shows a progress line, not a diagnosis. `/runs` is the inspector: what the run
-planned, what it never queued and why, what it built, what it *reused* rather than built, and
-what it refused — grouped by cause, with the evidence attached.
-
-* **Causes are grouped.** Every rejection carries a machine-readable `error_code`, so 200
-  refusals with one cause are one line. Click it to filter the task list.
-* **A refusal names what it refused.** A QC clash records both atoms, their elements, which
-  ligand each came from, the measured distance and the limit — not just "2 clash(es)".
-* **New vs reused.** `reused structure` means the task ran and wrote nothing because the
-  registry already had that identity. Under D2 that is a success; it used to be
-  indistinguishable from building something new.
-* **Re-attempted / embed retried / UFF fallback** are badges, because each changes what a
-  geometry is worth and none of them were visible before.
-
-Metal–donor distances are per *pair*, not per metal (`geometry/distances.py`): a centre carrying
-a water and an iodide has two different M–L distances. A pair the table has not calibrated is
-still placed, but its distance is labelled an estimate everywhere it appears.
-
-**Settled, not done.** The headline reads `settled 36 / 36 · 22 built · 14 rejected · 0 failed`.
-A rejection is a *settled* outcome — the task ran and the chemistry answered no — so a run full
-of rejections is finished, not stuck at 22-of-36. It is deliberately not merged with `failed`:
-those are different claims, and `finish_run` returns `done` for a run full of rejections.
-
-**The page stops asking when there is nothing to ask about.** A finished run is a document; it is
-not re-fetched or repainted, so an expanded traceback stays expanded. While a run is live the
-panel is rebuilt, and open sections are restored by task id. The steady state is one request
-every 15 s. The server defaults to `--log-level warning`; pass `--log-level info` to get access
-lines back.
 
 ## Asking for a sweep, and seeing what it costs (`/builder`)
 
@@ -172,16 +166,52 @@ lines back.
 
 * **Device.** A selector lists what this machine actually has (`cpu`, plus each visible CUDA
   device by name, "All N GPUs" when there are several, `mps` where applicable) and what is
-  currently declared. It stays a
-  *declaration*: enumerating the GPUs and letting a person choose is not detection, and nothing
-  ever selects CUDA because a card is present. The chosen device is written into the run row,
-  so a stored run still says which hardware produced it. It applies process-wide, so two runs
-  going at once share one declaration.
+  currently declared. It stays a *declaration*: enumerating the GPUs and letting a person choose is not detection, and nothing
+  ever selects CUDA because a card is present. Each run stores the declaration it was submitted
+  with and executes under it, so changing the page affects only the next run.
 * **Database.** A dropdown lists every registry under the data root **with its row count** —
   "which one is my real one" is the actual question, and two plausible filenames do not answer
   it. "new…" creates an empty one. Switching moves the viewer, the builder and the run inspector
   together. The viewer stays read-only across a switch; only paths the server already listed can
   be selected.
+
+## Reading a run (`/runs`)
+
+The console shows a progress line, not a diagnosis. `/runs` is the inspector: what the run
+planned, what it never queued and why, what it built, what it *reused* rather than built, and
+what it refused — grouped by cause, with the evidence attached.
+
+* **Causes are grouped.** Every rejection carries a machine-readable `error_code`, so 200
+  refusals with one cause are one line. Click it to filter the task list.
+* **A refusal names what it refused.** A QC clash records both atoms, their elements, which
+  ligand each came from, the measured distance and the limit — not just "2 clash(es)".
+* **New vs reused.** `reused structure` means the task ran and wrote nothing because the
+  registry already had that identity. Under D2 that is a success, not a
+  failure to build.
+* **Re-attempted / embed retried / UFF fallback** are badges, because each changes what a
+  geometry is worth.
+
+Metal–donor distances are per *pair*, not per metal (`geometry/distances.py`): a centre carrying
+a water and an iodide has two different M–L distances. A pair the table has not calibrated is
+still placed, but its distance is labelled an estimate everywhere it appears.
+
+**Settled, not done.** The headline reads `settled 36 / 36 · 22 built · 14 rejected · 0 failed`.
+A rejection is a *settled* outcome — the task ran and the chemistry answered no — so a run full
+of rejections is finished, not stuck at 22-of-36. It is deliberately not merged with `failed`:
+those are different claims, and `finish_run` returns `done` for a run full of rejections.
+
+**The page stops asking when there is nothing to ask about.** A finished run is a document; it is
+not re-fetched or repainted, so an expanded traceback stays expanded. While a run is live the
+panel is rebuilt, and open sections are restored by task id. The steady state is one request
+every 15 s. The server defaults to `--log-level warning`; pass `--log-level info` to get access
+lines back.
+
+## Comparing routes (`/graph`)
+
+The energy graph walks a structure's provenance back to its reagents and forward to what it can
+become, prices each step, and draws several routes together. It shows electronic ΔE, in gas or in
+a continuum; free energies are on the command line only for now. It does not search for routes or
+rank them. [`docs/gui/05_graph.md`](docs/gui/05_graph.md) explains how to read it.
 
 ## Re-running and hiding one entry
 
@@ -200,78 +230,82 @@ lines back.
   Hiding a multi-route structure is refused until confirmed, and the refusal names the routes.
   "show hidden structures" in the sidebar is the way back.
 
-## Energies (M7)
+## Energies
 
-`python -m pytest` passes with no quantum-chemistry stack installed: the backends are behind
-a protocol, and the tests that need one skip themselves. What a machine can actually run is
-reported by the code rather than assumed — `mofsbu.energy.available_backends()` and
-`mode_status()` are what the builder page's disabled options are drawn from.
+Construction and the test suite need no quantum-chemistry stack: the backends sit behind one
+protocol, and tests that need one skip themselves. What a machine can run is reported by the code
+(`mofsbu.energy.available_backends()`, `mode_status()`), and the builder page offers only that.
 
-    conda install -c conda-forge tblite-python ase     # GFN2-xTB (also: pip install tblite ase)
-    pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install mace-torch
+| Backend | Run mode | Install |
+|---|---|---|
+| GFN2-xTB | `xtb_go` | in `environment.yml`; otherwise `conda install -c conda-forge tblite-python ase` or `pip install tblite ase` |
+| MACE | `ml_go` | `pip install torch` for your CUDA (or the CPU wheel), then `pip install "mace-torch>=0.3.14"` |
+| DFT (GPU4PySCF) | `dft_go` | `gpu4pyscf` and a CuPy that match the CUDA runtime torch uses; see below |
 
-`tblite` publishes working PyPI wheels, so the pip line is a real alternative to conda —
-worth knowing, because `legacy/energy_model.py` records the opposite for the sandbox it was
-written in. DFT has no backend wired up and asking for one raises rather than substituting
-something cheaper.
+Energies are only ever subtracted through `mofsbu.energy.reference`, which refuses equations it
+cannot justify: D17 in the [decision ledger](docs/DESIGN_registry_assembly.md) says why a
+*balanced* equation is not enough.
 
-Energies are only ever subtracted through `mofsbu.energy.reference`, which refuses equations
-it cannot justify — see `docs/archive/PLAN_completed.md` rev 16 (and D17) for why a *balanced*
-equation is not enough. The archived Fe(III) references can be re-derived with:
+**Relaxation.** Relaxations converge to 0.05 eV/Å unless the spec sets `relax_fmax` (D35).
+MACE relaxes in single precision and finishes in double, for about a quarter of the time of double
+throughout (D33, D37); `relax_dtype: "float64"` asks for double. Specs written before v14 keep the
+settings they ran with. A relaxation that forms or breaks a bond is kept but never used as that
+structure's energy; if it stays in one piece it is filed as the species it became (D31).
 
-    python scripts/regress_m7.py --refs
+**Free energies.** `scripts/thermo.py` tightens a chosen species in double precision, computes its
+Hessian and stores the vibrational spectrum. `reaction_balanced_energy(..., temperature=T)` then
+prices ΔG at any temperature, and refuses the equation if any species has no spectrum (D38, D39).
 
-If that install fails with *"build backend is missing the 'build_editable' hook"*, the environment's
-setuptools predates PEP 660 — `pip install -U setuptools` and retry.
+**Which ML model.** `ml_go` names a rung of the fidelity ladder, not a theory. **MACE-MP-0** (Materials
+Project) is blind to formal charge and spin, so the reference scheme refuses it on any
+charged equation; **MACE-OMOL-0** (OMol25, wB97M-V/def2-TZVPD) is given the total charge
+and spin multiplicity and is accepted. Their energies are on different scales and are
+never subtracted from one another — the `methods` row records which model produced each
+number, and nothing compares energies across method rows. A spec may pin the model
+(`ml_model`), and that beats the environment. MACE-OMOL-0 needs `mace-torch>=0.3.14`.
+**MACE-MH-1** (`mh-1`, multi-head) needs `mace-torch>=0.3.16` and runs its `omol` head unless
+told otherwise; every head is blind to charge and spin, so it carries MP-0's caveats.
+**MACE-POLAR-1** (`-s`, `-m`, `-l`; long-range electrostatics) is given charge and spin like
+OMOL-0 and needs `graph-longrange==0.4.0` beside `mace-torch` 0.3.16 — 0.4.3 and 0.4.4 dropped an
+argument mace-torch 0.3.16 passes. Each size is its own `methods` row.
 
-The registry and blob store default to `<repo>/data/`. If the repo lives in OneDrive, point them
-elsewhere — a sync client copying a live SQLite file corrupts it, and none of this needs syncing:
+**DFT.** `dft_go` and the `Fidelity.DFT` rung are **GPU4PySCF** (default ωB97M-V/def2-TZVPD, RKS for a
+singlet, UKS otherwise; continua `smd:<solvent>` and `pcm:<solvent>`). It needs a declared CUDA
+device and a CuPy whose CUDA runtime matches the toolkit torch pins — in `ebu`, torch 2.13 pins
+CUDA 13.0, so `cupy-cuda13x==14.0.1` with `gpu4pyscf-cuda13x`; CuPy 14.2 bundles a 13.2 runtime
+and its reductions then fail to compile against the 13.0 headers.
 
-    setx MOFSBU_DATA %LOCALAPPDATA%\mofsbu        # windows
+## Configuration
+
+Hardware and theory are **declared, never detected**, so a build cannot decide on its own to seize
+a card or switch models. The builder page sets most of these; from a shell they are environment
+variables:
+
+    MOFSBU_DATA               DIR   registries and blob store; default <repo>/data
+    MOFSBU_PROFILE            laptop | workstation: one worker, or sized from the CPUs it may use
+    MOFSBU_WORKERS            N     say exactly how many workers
+    MOFSBU_MAX_WORKERS        N     the most a server may be declared to use, from the page too; unset = no ceiling
+    MOFSBU_RELAX_WORKERS      N     how many of them only relax; unset = one per declared card
+    MOFSBU_RELAX_MAX_TASKS    N     a relax worker hands over to a fresh process after N tasks; unset = never
+    MOFSBU_DEVICE             cpu | cuda | cuda:N | mps | cuda:0,cuda:1: where the ML model and DFT run
+    MOFSBU_ML_MODEL           mace-mp-0 (default) | mace-omol-0 | mace-mh-1 | mace-polar-1-{s,m,l}
+    MOFSBU_MACE_CUEQ          1     MACE on cuEquivariance kernels (D36): ~1.4x in float64, nothing in float32
+    MOFSBU_MIN_FREE_RAM_GIB   G     claim no task while less RAM than this is free; unset = no check
+    MOFSBU_MIN_FREE_VRAM_GIB  G     same for MOFSBU_DEVICE, on the workers that relax with ML or DFT
+    MOFSBU_SLURM_PARTITIONS   a,b   the partitions the page offers for Slurm runs; unset = all
+
+**Data location.** Keep the registry and blob store out of synced folders (OneDrive, Dropbox): a
+sync client copying a live SQLite file corrupts it. If the repo is in one, set `MOFSBU_DATA`:
+
     export MOFSBU_DATA=~/.local/share/mofsbu      # linux
+    setx MOFSBU_DATA %LOCALAPPDATA%\mofsbu        # windows
 
-Three more things are **declared, never detected**, so a build cannot decide on its own to
-seize hardware or to switch theories:
-
-    MOFSBU_PROFILE   laptop | workstation        # how many workers may run
-    MOFSBU_WORKERS   N                           # or say exactly how many
-    MOFSBU_MAX_WORKERS        N   # the most a server may be declared to use, from the page too; unset = no ceiling
-    MOFSBU_SLURM_PARTITIONS   a,b # the partitions the page offers for Slurm runs; unset = all
-    MOFSBU_DEVICE    cpu | cuda | cuda:N | mps | cuda:0,cuda:1   # where the MLIP and DFT run
-    MOFSBU_ML_MODEL  mace-mp-0 | mace-omol-0 | mace-mh-1 | mace-polar-1-{s,m,l}   # WHICH MLIP; default mace-mp-0
-    MOFSBU_MIN_FREE_RAM_GIB   G   # claim no task while less RAM than this is free; unset = no check
-    MOFSBU_MIN_FREE_VRAM_GIB  G   # same for MOFSBU_DEVICE, on the workers that relax with ML or DFT
-    MOFSBU_RELAX_MAX_TASKS    N   # a relax worker hands over to a fresh process after N tasks; unset = never
-    MOFSBU_MACE_CUEQ          1   # MACE on cuEquivariance kernels (D36): ~1.4x in float64, nothing in float32; unset = e3nn
-
-A declared workstation sizes its workers from the CPUs the process **may use** — its affinity
+**Workers.** A declared workstation sizes its workers from the CPUs the process **may use** — its affinity
 mask, which a Slurm allocation, a cgroup cpuset or `taskset` narrows — not the machine's count
 (#103): one CPU is left free outside Slurm, none inside an allocation. A finalise worker's
 OpenMP share is divided the same way. On a machine with a Slurm queue, a server started
 outside it says so on `/builder` and at start-up: its workers take cores Slurm has handed to
 queued jobs, and Slurm cannot see them.
-
-**Where a run executes (D34).** The builder page sends a run either to this server, which
-executes one run at a time in order of submission, or to Slurm as a job named
-`mofsbu-run:ID`, recommended on a shared machine. Each run stores the compute declaration it
-was submitted with (`runs.compute_json`) and executes under it, so changing the page while a
-run executes affects only the next one. A Slurm job runs
-
-    python scripts/run_spec.py --execute-run ID --db DB --store STORE
-
-with the run's declaration as its environment, sizes its workers from the allocation, and
-logs to `<database folder>/slurm/`. Without GPU GRES on the node, the chosen card is exported
-as `CUDA_VISIBLE_DEVICES` and Slurm does not enforce it.
-
-From a shell, the same: plan here, execute as a Slurm job, with the shell's `MOFSBU_*`
-settings as the run's declaration:
-
-    MOFSBU_DEVICE=cuda:0,cuda:1 python scripts/run_spec.py SPEC --db DB --slurm --cpus 16 \
-        [--workers N] [--partition P] [--mem-gb G] [--time 2-00:00:00]
-
-Declaring the cards to Slurm (GRES), so it hands them out and a job sees only its own, is a
-root step: `sudo bash ~/toolbox/share/slurm_gpu_gres.sh` shows the change and `--apply` makes
-it. The toolbox's `gpujob -- CMD` runs any other GPU command as a job.
 
 A worker under a floor leaves its next task **pending** and waits (printing once why), so a
 task that would not fit is never started and failed; another worker, or this one once memory
@@ -296,34 +330,33 @@ the same cards, so set `MOFSBU_MIN_FREE_VRAM_GIB` when it may be loaded. DFT ref
 that sees more than one card, so with a pool a DFT run needs two or more workers (one worker
 runs in the declaring process, which sees every card).
 
-`ml_go` names a rung of the fidelity ladder, not a theory. **MACE-MP-0** (Materials
-Project) is blind to formal charge and spin, so the reference scheme refuses it on any
-charged equation; **MACE-OMOL-0** (OMol25, wB97M-V/def2-TZVPD) is given the total charge
-and spin multiplicity and is accepted. Their energies are on different scales and are
-never subtracted from one another — the `methods` row records which model produced each
-number, and nothing compares energies across method rows. A spec may pin the model
-(`ml_model`), and that beats the environment. MACE-OMOL-0 needs `mace-torch>=0.3.14`.
-**MACE-MH-1** (`mh-1`, multi-head) needs `mace-torch>=0.3.16` and runs its `omol` head unless
-told otherwise; every head is blind to charge and spin, so it carries MP-0's caveats.
-**MACE-POLAR-1** (`-s`, `-m`, `-l`; long-range electrostatics) is given charge and spin like
-OMOL-0 and needs `graph-longrange==0.4.0` beside `mace-torch` 0.3.16 — 0.4.3 and 0.4.4 dropped an
-argument mace-torch 0.3.16 passes. Each size is its own `methods` row.
+## Where a run executes
 
-`dft_go` and the `Fidelity.DFT` rung are **GPU4PySCF** (default ωB97M-V/def2-TZVPD, RKS for a
-singlet, UKS otherwise; continua `smd:<solvent>` and `pcm:<solvent>`). It needs a declared CUDA
-device and a CuPy whose CUDA runtime matches the toolkit torch pins — in `ebu`, torch 2.13 pins
-CUDA 13.0, so `cupy-cuda13x==14.0.1` with `gpu4pyscf-cuda13x`; CuPy 14.2 bundles a 13.2 runtime
-and its reductions then fail to compile against the 13.0 headers.
+The builder page sends a run either to this server, which executes one run at a time in order of
+submission, or to Slurm as a job named `mofsbu-run:ID`, recommended on a shared machine (D34).
+Each run stores the compute declaration it was submitted with (`runs.compute_json`) and executes
+under it. A Slurm job runs
+
+    python scripts/run_spec.py --execute-run ID --db DB --store STORE
+
+with the run's declaration as its environment, sizes its workers from the allocation, and
+logs to `<database folder>/slurm/`. Without GPU GRES on the node, the chosen card is exported
+as `CUDA_VISIBLE_DEVICES` and Slurm does not enforce it.
+
+From a shell, the same: plan here, execute as a Slurm job, with the shell's `MOFSBU_*`
+settings as the run's declaration:
+
+    MOFSBU_DEVICE=cuda:0,cuda:1 python scripts/run_spec.py SPEC --db DB --slurm --cpus 16 \
+        [--workers N] [--partition P] [--mem-gb G] [--time 2-00:00:00]
+
+Where the node declares its GPUs to Slurm (GRES), Slurm hands out the cards and a job sees only
+its own.
 
 ### A run that was killed rather than stopped
 
 A run row is written by a process, so the one thing it cannot record is that the process
 stopped existing — closing the terminal, `kill`, a crash and a flat battery all skip
-whatever cleanup was written for them. Such a run used to keep saying `pending` and the
-inspector had to believe it, while the tasks its worker held stayed claimed and could
-never be taken by anything else.
-
-So the state is **derived** instead. When a process takes a database over — a server
+whatever cleanup was written for them. So the state is **derived** instead. When a process takes a database over — a server
 starting, a run starting, a resume — anything nobody is working on any more is closed
 out: `interrupted` if there is work left (its stranded tasks go back in the queue and the
 run can be resumed), `done`/`failed` if the work was all finished and only the closing
@@ -332,16 +365,14 @@ gone, checked by pid on the host that wrote them; where that cannot be checked �
 machine, or Windows — the run is reported as unverified rather than assumed dead, and a
 run with a task genuinely in flight is never touched.
 
-## Two-machine workflow (git is the bridge)
+## Contributing
 
-Laptop = editing / light dev; Linux workstation = heavy xTB/DFT/MACE runs.
-Source + docs live in git; the `data/` store and compute outputs are regenerable and stay
-out of git (sync them separately or regenerate on each machine).
+Work goes through GitHub: a branch per change, a pull request into `main`, and bugs as issues
+labelled `bug`. Before opening a pull request, run the gate (the test suite, registry
+verification, the documentation check and ruff):
 
-    # edit anywhere ->
-    git add -A && git commit -m "..." && git push
-    # on the other machine ->
-    git pull
+    bash scripts/check.sh
 
-Notebooks are kept out of git by default (they merge badly across machines); prefer `.py`
-modules + `scripts/`. Use `git add -f` for a notebook you deliberately want tracked.
+A change to `src/` or `scripts/` also records itself in the changelog in the same branch;
+[`AGENTS.md`](AGENTS.md) lists what finishing a change involves. Registries, blob stores and
+compute outputs stay out of git: they can be regenerated.

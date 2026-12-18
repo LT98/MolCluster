@@ -457,10 +457,10 @@ before the next is built:
 
 | # | Slice | What it settles | Gate to proceed |
 |---|---|---|---|
-| F0 | **Trajectory capture.** *Tool built (rev 67): `--trajectories DIR --every N`; the run waits for a registry regenerated after #69.* `funnel_eval.py` records per-step energy, fmax and coordinates (every n steps) for S, M and L, on the 12 structures and on 20 starts each. One run, kept as data | every policy below is then evaluated **offline** by replaying trajectories — no GPU per policy | — |
-| F1 | **Policy simulator.** Replays F0 under a policy (S step budgets, prune fraction or energy window, dedup θ, k, L stop criterion) and reports regret and cost against all-L, and against the union of everything found | which schedule; whether pruning on a *partial* S energy keeps L's best | a policy at ≤ 0.3× all-L with regret no worse than k = 3 full-S |
-| F2 | **Early dedup.** At each checkpoint, cluster live trajectories with `identity.conformers.cluster` (θ_geom 0.15 Å, calibrated) and keep the lower-energy member. The energy window stays off until [B9](BUGS_details.md#b9) is fixed — it is uncalibrated | how many of N starts are duplicates after a few dozen S steps | fraction merged, and that no merge removes L's eventual best |
-| F3 | **Early stop on connectivity change.** Needs E1's `connectivity_check`; a trajectory whose graph changes is stopped and recorded `connectivity_changed` rather than finished | steps saved, and that the stop never fires on a relaxation that would have returned to the stored graph | E1 landed; false-stop rate on F0 data |
+| F0 | **Trajectory capture.** **Done** (rev 87): run on 24 Cu–ATF identities × 10 raw starts, single precision with a double finish against all-double. The proposal was: `funnel_eval.py` records per-step energy, fmax and coordinates (every n steps) for S, M and L, on the 12 structures and on 20 starts each. One run, kept as data | every policy below is then evaluated **offline** by replaying trajectories — no GPU per policy | — |
+| F1 | **Policy simulator.** **Done** for duplicate-stopping (rev 87, `scripts/funnel_replay.py`): no policy met the threshold. The proposal was: replays F0 under a policy (S step budgets, prune fraction or energy window, dedup θ, k, L stop criterion) and reports regret and cost against all-L, and against the union of everything found | which schedule; whether pruning on a *partial* S energy keeps L's best | a policy at ≤ 0.3× all-L with regret no worse than k = 3 full-S |
+| F2 | **Early dedup.** **Measured in F1 and not built:** it loses an identity's lowest minimum or saves almost nothing. The proposal was: at each checkpoint, cluster live trajectories with `identity.conformers.cluster` (θ_geom 0.15 Å, calibrated) and keep the lower-energy member. The energy window stays off until [B9](BUGS_details.md#b9) is fixed — it is uncalibrated | how many of N starts are duplicates after a few dozen S steps | fraction merged, and that no merge removes L's eventual best |
+| F3 | **Early stop on connectivity change.** Measured on F0 (right 128 times, wrong 9); whether to build it is the user's call. Needs E1's `connectivity_check`; a trajectory whose graph changes is stopped and recorded `connectivity_changed` rather than finished | steps saved, and that the stop never fires on a relaxation that would have returned to the stored graph | E1 landed; false-stop rate on F0 data |
 | F4 | **Batched S.** All live conformers of one identity in one MACE call (same atoms, so one graph batch) | S wall time per identity versus N separate calls | measured speedup on the 18–41-atom Ni set |
 | F5 | **Staged L.** Refine the survivors to a loose fmax (0.15 eV/Å), re-rank on L, converge only the top 1–2 to 0.05; optionally stop refining when the next candidate's partial L energy is beyond a window of the best | L steps saved without changing the reported minimum | regret ≤ 0.02 eV against full-L refinement on F0 data |
 | F6 | **Runner mode `funnel_go`.** Spec fields (small and large model, schedule, k), a spec-version bump so an old spec replays its run (invariant 10), one `relax` task per *identity* instead of per geometry | the pipeline uses it | F1–F5 settled; the user's call on POLAR-L as the relaxer |
@@ -644,7 +644,7 @@ first term); corrections never borrowed across geometries (C17); absent ≠ zero
 | E0 | this plan; the Q2 reframing recorded with the salt-study results | S | — | — |
 | E1 | connectivity check after relaxation + `connectivity_changed` — **built** (2026-10-08); judged through each geometry's link (D30); registries written before need `scripts/recover_atom_links.py` | S–M | every reported number; E-MH metric (a) | M7 |
 | E-MH | MACE-MH and MACE-POLAR-1 backends + the §3a comparisons with MACE-OMOL-0 — **done** (2026-10-05); the relaxer call is open | S–M | the stage-2 relaxer | M7 |
-| F0–F6 | the partial-relaxation funnel (§3a, "A smarter funnel") | M | the stage-2 relaxer at screening scale | M7 |
+| F0–F6 | the partial-relaxation funnel (§3a, "A smarter funnel") — **F0 and F1 done** (rev 87); duplicate-stopping (F2) is not built because it does not pay; F3 is open | M | the stage-2 relaxer at screening scale | M7 |
 | E2 | screening tier labelled; ALPB+GBSA spread; `hydration_change`; pH and water reference beside the proton sink (C21); the solvation §3a pricing rules | S | honest screening | M7 |
 | E3 | MACE Hessian → `vibrations`, G(T) on request, `temperature=` in `energy/reference` — **built** (D38, rev 88): spectra from `scripts/thermo.py`, ΔG refused by name without one. Left: a `thermo` task kind and spec field, the temperature field on `/graph`, recipe selection beyond "has a spectrum" | M | 5d | M7R |
 | E4 | GPU4PySCF `DFTBackend` + spin and oxidation-state checks — **backend and checks built**; the `smd:water` producer and the spin ladder remain | M | 5b, 5c | M7R |
@@ -660,8 +660,8 @@ E0 ─► E1 ─► E-MH ─► E2 ─► E3 ─┐
 ```
 
 E-MH sits before E2 because E2's error bar and pricing are computed on the relaxer's
-geometries; E4 needs only the GPU4PySCF install and can start in parallel. F0–F2, F4 and F5
-need no other slice; F3 needs E1's connectivity check, and F6 the relaxer call.
+geometries; E4's backend is built, and its spin ladder needs no other slice. F0 and F1 are
+done; F3 has E1's connectivity check and waits on the user's call, and F6 on the relaxer call.
 
 Where the slices touch: `runner._execute_relax` (E1); `energy/backends.backend_for`,
 `energy/relax.MODE_FIDELITY` (E4); `energy/reference` `_energy_row`, `_corrected_row`,
