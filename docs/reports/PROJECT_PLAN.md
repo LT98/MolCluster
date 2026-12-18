@@ -376,7 +376,9 @@ A model-comparison study against DFT has been run on six Ni species:
   a small → large funnel it costs ~0.8× all-OMOL-0. Whether it replaces OMOL-0 waits on the
   geometry validation in 2.4.
 
-**Planned:** a partial-relaxation funnel that stops unpromising relaxations early.
+**Measured:** a partial-relaxation funnel. Stopping duplicate relaxations early loses some
+identities' lowest minimum or saves almost nothing, so it was not built; stopping when the bonding
+changes is an open call.
 
 | Existing | Coverage | Relative to MACE-OMOL-0 |
 |---|---|---|
@@ -431,7 +433,7 @@ auditable, but not exhaustive.
 screened routes contain the top-M DFT routes?
 
 ### 2.4 Refinement — DFT and thermochemistry
-**MolCluster (planned).**
+**MolCluster (partly built: the DFT backend and the MACE free energies; §8 lists what remains).**
 - DFT single point at the MACE geometry. At OMol25's level, E_DFT − E_MACE is the per-species MACE
   error.
 - SMD single point on the same geometry.
@@ -675,7 +677,7 @@ and 9. Benchmark 14 needs a collaborator with a titrator. Status of every item i
 
 ## 8. Progress ledger — done against planned
 
-Status on 15 December 2026. The weak points and their priority order are in
+Status on 18 December 2026. The weak points and their priority order are in
 [`REVIEW_2026-12.md`](REVIEW_2026-12.md). **Done** = built and in use; **Partly** = built in part, with the
 remainder named; **In progress** = being built now; **Planned** = not started.
 
@@ -697,22 +699,22 @@ remainder named; **In progress** = being built now; **Planned** = not started.
 ### Line 2 — energy evaluation and pathway determination
 | Step | What was planned | Status | What remains |
 |---|---|---|---|
-| 2.1 | relaxation of every construct with a machine-learned potential | **Done** | the default threshold, 0.20 eV/Å, leaves energies a median 11 kcal/mol above the minimum (review P1); optional 32-bit relaxation, 4.3× faster and repeatable (D33) |
+| 2.1 | relaxation of every construct with a machine-learned potential | **Done** | converges to 0.05 eV/Å by default (D35), in 32-bit with a 64-bit finish, about 4× faster (D37); species relaxed under the old 0.20 default sit a median 11 kcal/mol above their minimum |
 | 2.1 | bonding re-checked after each relaxation | **Done** | — |
 | 2.1 | comparison of candidate potentials against DFT | **Partly** | done on six Ni species; the choice of relaxer is open; UMA, g-xTB and external sets remain |
-| 2.1 | partial-relaxation funnel | **Planned** | — |
+| 2.1 | partial-relaxation funnel | **Partly** | measured on 24 Cu identities × 10 starts: stopping duplicates loses the lowest minimum of 4–10 of 24, or saves under 2 %, so it was not built; stopping when bonding changes is an open call |
 | 2.2 | screening in a continuum (water, DMF) on the same geometry | **Done** | 12.5 kcal/mol mean error on proton transfers against experiment (microsolv, #113); error bar from a second continuum; pH and water-reference options; a flag for hydration changes |
 | 2.2 | proton exchange with a reference acid | **Done** | — |
 | 2.2 | refusal or flagging of unbalanced, non-isodesmic and charge-separating equations | **Done** | — |
 | 2.3 | selection of whole equations for refinement | **Planned** | — |
 | 2.4 | DFT refinement | **Partly** | single points with spin and oxidation-state checks are built; DFT-level solvation and the spin ladder are not |
-| 2.4 | thermochemistry from machine-learned Hessians | **Planned** | measured: the MACE Hessian matches finite differences, ~96 s per geometry with tightening; frequencies to be stored so G(T) is available at any temperature (review P3) |
+| 2.4 | thermochemistry from machine-learned Hessians | **Partly** | spectra are stored and ΔG is priced at any temperature (D38, D39), from the command line; left: spectra as part of a run, a temperature on the energy graph, and validation against DFT Hessians (benchmark 5) |
 | 2.5 | calibration against pKa and stability constants; standard state, pH | **Planned** | the pKa and Cu/Ni log β benchmark is designed (C22, `WORKPLAN_benchmark.md`); values to source; the pKa of tetrahydroxyquinone still needs a source |
 | 2.6 | routes walked hop by hop, forward and reverse, priced as whole equations | **Done** | — |
 | 2.6 | automatic route enumeration and ranking | **Planned** | needs a barrier proxy |
 | 2.6 | speciation from priced equilibria | **Planned** | — |
 | — | hydrogen-bonded solvent shells for free ions and the proton | **Planned** | a working prototype outside the repository (microsolv, #113): 3.7 kcal/mol mean error on proton transfers |
-| — | run execution: parallel workers, corrections overlapping relaxation, recovery from GPU memory exhaustion, hardware chosen per run | **Done** | runs share the workstation with Slurm jobs by hand (#103) |
+| — | run execution: parallel workers, corrections overlapping relaxation, recovery from GPU memory exhaustion, hardware chosen per run, runs sent to the server or to Slurm (D34) | **Done** | where a run goes is chosen by hand |
 
 ### Studies and hypotheses
 | Item | Status | Note |
@@ -737,8 +739,8 @@ remainder named; **In progress** = being built now; **Planned** = not started.
 **Reading the ledger.** Line 1 is largely built for mononuclear species; its open front is
 polynuclear nodes and limiting the isomer count. Line 2 is built up to screening. Every number
 produced so far is a screening number, and the first reportable ones wait on the rest of the
-refinement stage and on calibration. The review orders what comes first: converged relaxations,
-then thermochemistry, then the benchmark, then selection.
+refinement stage and on calibration. The review orders what comes first: converged relaxations
+and thermochemistry, both built, then the benchmark, then selection.
 
 ---
 

@@ -32,7 +32,7 @@ charge, spin — travels with it in a `methods` row.
 | Path | Purpose | State |
 |---|---|---|
 | `_types.py` | `Fidelity` ladder, `MethodSpec`, exception hierarchy | ✅ |
-| `spec.py` | `BuildSpec` — a run is DATA. Versioned + migrated (v9). Counts accept ranges (`"1~3"`), expanded at construction. `routes` (`RouteSpec`) are explicit label-addressed construction routes, one `route` task per variant of the route's `vary` (construction choices enumerated, not pinned); `relax_fmax` / `relax_steps` set relax convergence (None = relax defaults) | ✅ |
+| `spec.py` | `BuildSpec` — a run is DATA. Versioned + migrated (v14). Counts accept ranges (`"1~3"`), expanded at construction. `routes` (`RouteSpec`) are explicit label-addressed construction routes, one `route` task per variant of the route's `vary` (construction choices enumerated, not pinned); `relax_fmax` / `relax_steps` set relax convergence (None = relax defaults, 0.05 eV/Å, D35); `relax_dtype` sets MACE's precision (single with a double finish by default, D37) | ✅ |
 | `runner.py` | `enumerate_plan` enumerates, `plan` writes tasks, `work` executes them. The two never assume one process | ✅ |
 | ↳ `execute_run` | the only place the worker pool is built — CLI and page share it. `plan_workers` divides the declared workers between the build queue and the relax queue (spawn, never fork: CUDA) | ✅ |
 | ↳ `estimate` | the same enumeration with no registry — what the builder page shows before you submit | ✅ |
@@ -195,8 +195,14 @@ Full text in `DESIGN_registry_assembly.md` §7.
 | **D29** | A `place` edge cites nothing; "made of what" is the composed ladder, never the free ion. CN is a construction scaffold — "saturated" is not a node property |
 | **D30** | Coordinates are stored as built; each geometry records its rows' link to canonical positions; nothing reads rows by position across builds (`geometry_graph`) |
 | **D31** | A relaxation that changes connectivity is filed under the species it became (new L1, `relaxation` edge); metal-donor bonds and proton transfers only, single piece only; a separation is held back pending the second-shell probe |
-| **D33** | `relax_dtype: float32` relaxes in single precision and finishes in double; the method row records `relax_dtype` (absent = double), and reuse and the proton couple key on it |
 | **D32** | L2 is written by every path from its own coordinates (orbit-keyed centres, donor classes, `?` kept); one sphere per isomer for every ligand; a relaxation that changes the arrangement is filed under the isomer it became. Pre-`iso2` registries are regenerated |
+| **D33** | `relax_dtype: float32` relaxes in single precision and finishes in double; the method row records `relax_dtype` (absent = double), and reuse and the proton couple key on it |
+| **D34** | A run carries its hardware as a stored snapshot and is executed by its server, one run at a time, or by one Slurm job |
+| **D35** | Relaxations converge to 0.05 eV/Å unless the spec names a threshold; specs before v13 keep 0.20; a relaxation is reused only for a request it meets |
+| **D36** | cuEquivariance kernels are a declared, per-run choice (`MOFSBU_MACE_CUEQ`), not part of the method |
+| **D37** | From spec v14 MACE relaxes in single precision with a double finish unless `relax_dtype: float64`; older specs keep what they ran |
+| **D38** | A geometry's vibrational spectrum is stored; G(T) is computed on request, never stored; an equation with a species that has no spectrum is refused (`no_thermo`) |
+| **D39** | Screening relaxes with plain LBFGS; the tightening before a Hessian uses preconditioned LBFGS, double precision only |
 
 **Open checkpoints:** C2 **half-resolved** (θ_geom = 0.15 Å, calibrated on xTB-relaxed
 geometries; the energy window stays open — see ISSUES 6b), C6 (barrier proxy — M8),

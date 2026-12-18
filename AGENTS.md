@@ -6,7 +6,7 @@ before searching broadly.
 ## Reading order
 
 1. `docs/CODE_ARCHITECTURE.md` — compact module map, invariants, and known seams.
-2. `README.md` — setup, command entry points, data-root rules, and two-machine workflow.
+2. `README.md` — setup, command entry points, configuration and data-root rules, and the contribution workflow.
 3. The `OVERVIEW.md` of each subpackage the task touches (`src/mofsbu/<pkg>/OVERVIEW.md`):
    purpose, rules, and a generated API table with callers. Read it before the code.
    After changing a public name or signature, run `python scripts/gen_overview.py`.
