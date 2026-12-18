@@ -12,7 +12,7 @@ from mofsbu.registry.api import (
     get_structure, find_method_id, incoming_routes, is_construction, method_id, outgoing_routes,
     fragment_aliases, put_geometry, put_reaction, put_site_state, put_sites, put_structure,
     put_solvation_correction, reaction_reagent_ids, relabel_all, set_hidden,
-    solvation_corrections,
+    solvation_corrections, put_vibrations, get_vibrations,
 )
 from mofsbu.registry.db import ReadOnlyRegistry, Registry, ensure_registry
 from mofsbu.registry.store import BlobStore
@@ -31,4 +31,5 @@ __all__ = [
     "put_reaction", "put_site_state", "put_sites", "put_structure", "relabel_all",
     "alias_fragment", "fragment_aliases", "set_hidden",
     "put_solvation_correction", "reaction_reagent_ids", "solvation_corrections",
+    "put_vibrations", "get_vibrations",
 ]

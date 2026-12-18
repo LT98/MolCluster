@@ -124,6 +124,13 @@ class ReactionEnergy:
     all_converged: bool
     contributions: tuple[tuple[int, int, float], ...] = ()   # (structure_id, signed n, E)
     scheme: str = field(default_factory=lambda: ALGO_VERSIONS["reference_scheme"])
+    #: Set when every term carries G_corr(T) from its stored spectrum (D38): `dE` is then
+    #: ΔG at this temperature (K), and the contributions are E + G_corr.
+    temperature: float | None = None
+
+    @property
+    def quantity(self) -> str:
+        return "dE" if self.temperature is None else f"dG({self.temperature:g} K)"
 
     def describe(self) -> str:
         flags = []
@@ -134,7 +141,8 @@ class ReactionEnergy:
         flags += [i.code if i.blocking else f"{i.code} (caveat)"
                   for i in self.quality.issues if i.code not in BOND_RULES]
         note = f"  [{'; '.join(flags)}]" if flags else ""
-        return f"dE = {self.dE:+.3f} eV  ({self.method.describe()}, {self.fidelity.name}){note}"
+        return (f"{self.quantity} = {self.dE:+.3f} eV  ({self.method.describe()}, "
+                f"{self.fidelity.name}){note}")
 
 
 # ── reading the equation out of the registry ─────────────────────────────────
@@ -342,8 +350,12 @@ def _method_of(reg: Registry, method_id: int | None) -> MethodSpec:
                       extras=json.loads(row["extras_json"] or "{}"))
 
 
+_HAS_SPECTRUM = " AND EXISTS (SELECT 1 FROM vibrations v WHERE v.geometry_id = g.id)"
+
+
 def _energy_row(reg: Registry, structure_id: int, *, fidelity: Fidelity | None,
-                solvent: str | None, method: str | None = None) -> Any:
+                solvent: str | None, method: str | None = None,
+                thermo: bool = False) -> Any:
     """The energy this species brings to the equation.
 
     Highest fidelity with an energy, or exactly the requested rung.  A species with no
@@ -363,7 +375,8 @@ def _energy_row(reg: Registry, structure_id: int, *, fidelity: Fidelity | None,
     sql = ("SELECT g.id, g.energy, g.converged, g.fidelity, g.method_id "
            "FROM geometries g JOIN methods m ON m.id = g.method_id "
            "WHERE g.structure_id=? AND g.energy IS NOT NULL AND m.solvent IS ? "
-           "AND g.connectivity_changed IS NOT 1 AND g.arrangement_changed IS NOT 1")
+           "AND g.connectivity_changed IS NOT 1 AND g.arrangement_changed IS NOT 1"
+           + (_HAS_SPECTRUM if thermo else ""))
     args: list[Any] = [structure_id, solvent]
     if fidelity is not None:
         sql += " AND g.fidelity=?"
@@ -379,7 +392,8 @@ def _energy_row(reg: Registry, structure_id: int, *, fidelity: Fidelity | None,
 
 def _corrected_row(reg: Registry, structure_id: int, *, fidelity: Fidelity | None,
                    medium: str, method: str | None = None,
-                   correction: tuple[str, str, str, str] | None = None) -> Any:
+                   correction: tuple[str, str, str, str] | None = None,
+                   thermo: bool = False) -> Any:
     """A gas-phase energy plus a stored continuum correction ON THE SAME GEOMETRY.
 
     The route by which an ML energy acquires a medium (C17): MACE-OMOL-0 has no
@@ -399,7 +413,7 @@ def _corrected_row(reg: Registry, structure_id: int, *, fidelity: Fidelity | Non
            "JOIN methods cm ON cm.id = sc.method_id "
            "WHERE g.structure_id=? AND g.energy IS NOT NULL AND m.solvent IS NULL "
            "AND cm.solvent=? AND g.connectivity_changed IS NOT 1 "
-           "AND g.arrangement_changed IS NOT 1")
+           "AND g.arrangement_changed IS NOT 1" + (_HAS_SPECTRUM if thermo else ""))
     args: list[Any] = [structure_id, medium]
     if fidelity is not None:
         sql += " AND g.fidelity=?"
@@ -493,6 +507,7 @@ def reaction_balanced_energy(
     allow_null: bool = False,
     allow_unconverged: bool = True,
     strict: bool = True,
+    temperature: float | None = None,
 ) -> ReactionEnergy:
     """dE for a balanced reaction, or a refusal that says which rule was broken.
 
@@ -506,11 +521,15 @@ def reaction_balanced_energy(
     `check_reference_quality`.  Turning it off is how you reproduce a legacy number on
     purpose: the value comes back with the quality report attached and `isodesmic=False`,
     so the caveat travels with the number instead of living in a report nobody re-reads.
+
+    `temperature` (K) prices ΔG instead: every species' energy comes from a geometry that
+    carries a stored spectrum, plus `energy.thermo.free_energy` at that temperature (D38).
+    A species with no spectrum is refused (`no_thermo`) by name, never priced at zero.
     """
     return energy_for_terms(
         reg, reaction_terms(reg, reaction), fidelity=fidelity, solvent=solvent,
         allow_null=allow_null, allow_unconverged=allow_unconverged, strict=strict,
-        subject=f"reaction {reaction}")
+        subject=f"reaction {reaction}", temperature=temperature)
 
 
 def energy_for_terms(
@@ -523,12 +542,16 @@ def energy_for_terms(
     allow_unconverged: bool = True,
     strict: bool = True,
     subject: str = "this equation",
+    temperature: float | None = None,
 ) -> ReactionEnergy:
     """`reaction_balanced_energy` for an equation that is not (yet) a row.
 
     `subject` names the equation in every refusal, so a derived decomposition says what
     it is instead of quoting a reaction id it does not have.
     """
+    thermo = temperature is not None
+    if thermo and not temperature > 0:
+        raise ReferenceSchemeError(f"temperature must be > 0 K, got {temperature!r}")
     balance = balance_for_terms(reg, terms)
     if not balance.balanced:
         raise ReferenceSchemeError(
@@ -575,10 +598,19 @@ def energy_for_terms(
             row = _corrected_row(reg, term.structure_id, fidelity=fidelity,
                                  medium=str(solvent),
                                  method=None if method is None else method.method,
-                                 correction=correction)
+                                 correction=correction, thermo=thermo)
         else:
             row = _energy_row(reg, term.structure_id, fidelity=fidelity, solvent=solvent,
-                              method=None if method is None else method.method)
+                              method=None if method is None else method.method,
+                              thermo=thermo)
+        if row is None and thermo:
+            raise ReferenceSchemeError(
+                f"no_thermo: structure {term.structure_id} ({term.role}) has no geometry "
+                f"with a stored vibrational spectrum"
+                + (f" from {method.method}" if method is not None else "")
+                + f", so it has no free energy at {temperature:g} K; compute one with "
+                f"scripts/thermo.py rather than price it at zero correction"
+                + _connectivity_note(reg, term.structure_id))
         if row is None:
             medium = solvent or "gas phase"
             rung = f" at {fidelity.name}" if fidelity is not None else ""
@@ -627,8 +659,11 @@ def energy_for_terms(
         if converged is not None and not converged:
             all_converged = False
         signed = term.sign * term.stoich
-        total += signed * float(row["energy"])
-        contributions.append((term.structure_id, signed, float(row["energy"])))
+        value = float(row["energy"])
+        if thermo:
+            value += _g_corr(reg, int(row["id"]), term.structure_id, float(temperature))
+        total += signed * value
+        contributions.append((term.structure_id, signed, value))
 
     if method is None:                      # unreachable: a reaction always has a product
         raise ReferenceSchemeError(f"{subject} has no species")
@@ -643,10 +678,21 @@ def energy_for_terms(
     rung = Fidelity(min(rungs))
     return ReactionEnergy(dE=total, method=method, fidelity=rung, balance=balance,
                           quality=quality, all_converged=all_converged,
-                          contributions=tuple(contributions))
+                          contributions=tuple(contributions), temperature=temperature)
 
 
 # ── writing it back ──────────────────────────────────────────────────────────
+
+
+def _g_corr(reg: Registry, geometry_id: int, structure_id: int, temperature: float) -> float:
+    """G − E (eV) of one geometry at `temperature`, from its stored spectrum (D38)."""
+    from mofsbu.energy.thermo import free_energy
+    from mofsbu.registry.api import get_vibrations
+
+    spectrum = get_vibrations(reg, geometry_id)
+    mult = reg.conn.execute("SELECT multiplicity FROM structures WHERE id=?",
+                            (structure_id,)).fetchone()["multiplicity"]
+    return free_energy(spectrum, temperature, int(mult)).g_corr
 
 
 def store_reaction_energy(reg: Registry, reaction_id: int, energy: ReactionEnergy, *,
@@ -660,6 +706,11 @@ def store_reaction_energy(reg: Registry, reaction_id: int, energy: ReactionEnerg
     """
     from mofsbu.registry.api import method_id as ensure_method
 
+    if energy.temperature is not None:
+        raise ReferenceSchemeError(
+            f"refusing to store {energy.quantity} on reaction {reaction_id}: a free energy "
+            f"is computed on request from stored spectra (D38), never stored, so the "
+            f"same row cannot mean two temperatures")
     if not (energy.quality.isodesmic and energy.quality.acceptable) and not force:
         raise ReferenceSchemeError(
             f"refusing to store a dE on reaction {reaction_id} that the reference scheme "

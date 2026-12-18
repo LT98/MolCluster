@@ -310,6 +310,31 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
+- *(rev 88)* **Thermochemistry: spectra stored, free energy at any temperature (D38, PR #121).**
+  Every energy so far was a 0 K electronic energy, and the critique was that nothing could be
+  said at room temperature. Built: `energy/thermo.py` (Eckart-projected normal modes, σ from
+  the graph automorphisms that are rotations of the geometry, `free_energy` at 1 M with
+  quasi-RRHO); the `vibrations` table with `put_vibrations`/`get_vibrations`, refusing a
+  spectrum from another theory than its geometry's energy; `MACEBackend.hessian`;
+  `temperature=` on `reaction_balanced_energy`/`energy_for_terms`, which draws every term
+  from a geometry with a spectrum or refuses the species (`no_thermo`), while
+  `store_reaction_energy` refuses a ΔG; and `scripts/thermo.py`, which tightens a species'
+  best geometry to 0.01 eV/Å, pushes off modes beyond 50i cm⁻¹ and stores the spectrum and
+  the new geometry's continuum corrections. Step 0 (Slurm job 103, 20 Cu–anthrarufin
+  geometries) set the recipe: single-then-double tightening 4.35× faster than double, the
+  double finish 0 steps on all 20, energies within 0.074 kcal/mol; cuEquivariance Hessians
+  1.57× faster with identical frequencies. Building it turned up: a planar molecule was
+  being treated as linear (one rigid mode leaked into water's spectrum) until the test
+  against ASE's RRHO caught it; and on linear water LBFGS, which has no line search,
+  stepped back uphill onto the zero-force saddle from a 0.1 Å push, so the push now
+  escalates to 0.3 Å and keeps only a result that is lower. Then the optimiser was measured
+  (Slurm jobs 108–109, 120 Cu–anthrarufin starts, WORKPLAN_energy §3a): preconditioned LBFGS in
+  float64 found the identity's lowest minimum in 6 of 8 identities against 1 of 8 for plain
+  LBFGS at the same cost, but returns NaN in float32, so screening stays float32 LBFGS and the
+  thermo tightening switched to it (D39, `optimise(optimizer="precon_lbfgs")`); with its line
+  search the first 0.1 Å push already leaves linear water's saddle. Left (PR B): a `thermo` task
+  kind and spec field, and a temperature on the graph page (presets 298.15 K and
+  333.15 K).
 - *(rev 87)* **The relaxation funnel measured, and single precision made the relax default
   (D37, PR #120).** F0's capture ran on 24 Cu–ATF identities × 10 raw starts, MACE-OMOL-0 in
   float32 with a float64 finish plus an all-float64 baseline (Slurm jobs 101–102); F1,
@@ -327,7 +352,6 @@ built, and what the building turned up that the diagnosis had not.
   comparison); caching each start's canonical core made the whole grid 3 s, checked equal to
   `core_rmsd` on real data. A start that ends as another species is excluded from its
   identity's minima, since D31 files it elsewhere.
-
 - *(rev 86)* **MACE can run on cuEquivariance kernels (D36, PR #119).** The speed probe on 24
   raw Cu–ATF constructs relaxed to 0.05 eV/Å (Slurm jobs 95 and 97) measured: cuEquivariance
   1.39× faster in float64 (median 0.000, max 0.25 kcal/mol), nothing in float32; 32-bit

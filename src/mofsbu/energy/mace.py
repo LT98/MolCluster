@@ -221,10 +221,23 @@ class MACEBackend(_Base):
 
     def relax(self, symbols, positions, *, charge, multiplicity, solvent=None,
               fmax=DEFAULT_RELAX_FMAX, steps=DEFAULT_RELAX_STEPS,
-              on_step=None) -> RelaxResult:
+              on_step=None, optimizer: str = "lbfgs") -> RelaxResult:
         atoms = self._prepare(symbols, positions, charge, multiplicity, solvent)
         return optimise(self, atoms, symbols, charge, multiplicity, solvent, fmax, steps,
-                        on_step)
+                        on_step, optimizer=optimizer)
+
+    def hessian(self, symbols, positions, *, charge, multiplicity) -> Any:
+        """The analytic Hessian (eV/Å², 3N × 3N, symmetrised) at these coordinates.
+
+        In the backend's own precision; `energy.thermo` reads it.  Measured against central
+        finite differences of the forces to ≤ 1.2 cm⁻¹ on 20 Cu complexes (D38).
+        """
+        import numpy as np
+
+        atoms = self._prepare(symbols, positions, charge, multiplicity, None)
+        n = len(atoms)
+        h = np.asarray(atoms.calc.get_hessian(atoms), dtype=float).reshape(3 * n, 3 * n)
+        return 0.5 * (h + h.T)
 
 
 class MACEOmolBackend(MACEBackend):

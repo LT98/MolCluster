@@ -474,6 +474,52 @@ pruned start can be re-run.
 **Not in scope:** changing S's ranking (fine-tuning) and the energy window (B9). Stage 5a — DFT
 re-optimisation at def2-TZVPD on funnel winners — still comes before POLAR-L becomes the default.
 
+### The optimiser decides which minimum is stored — measured 2026-12-16 (D39)
+
+**Why it matters.** A molecule's landscape is badly conditioned: bond stretches and bends are
+stiff (tens of eV/Å²), while whole-ligand rotations, water reorientations, hydrogen-bond
+rearrangements and torsions are soft. ASE's plain LBFGS starts from one scalar guess of the
+curvature for every direction (70 eV/Å²) and learns the rest from its own steps, so it creeps
+along soft directions; and it has **no line search**, so it accepts uphill steps (21 of 120
+relaxations below took one larger than 0.01 eV) and can settle on a zero-force saddle from a
+symmetric start (linear water, rev 88).
+
+**What preconditioning does.** `PreconLBFGS` (`ase.optimize.precon`) starts LBFGS from a
+curvature guess built from the geometry instead: the `Exp` preconditioner (Packwood et al.,
+*J. Chem. Phys.* 144, 164109, 2016) couples atoms *i*, *j* by ∝ exp(−A·(r_ij/r_NN − 1)) out to
+r_cut, with an energy scale μ estimated from a test displacement, rebuilt as the atoms move.
+Close atoms move together, so soft collective motions get long steps. An Armijo line search
+shortens each step until the energy falls. MolCluster fixes A = 3, r_NN = 1.1 Å, r_cut = 3.0 Å
+(`energy/base.PRECON_*`): ASE's own neighbour-distance estimate fails on a molecule with an
+isolated atom. Untuned.
+
+**Double precision only.** The line search compares energies along a step and the curvature
+update divides by the change in force; at −2000 eV in float32 the energy resolves to ~1e-4 eV,
+about the differences compared near convergence. In float32, PreconLBFGS divided by zero and
+returned NaN, and a line search on plain LBFGS ran 15× slower than in float64.
+
+**Measured** (Slurm jobs 108–109): 12 Cu–anthrarufin identities × 10 raw starts, MACE-OMOL-0,
+to 0.05 eV/Å, each final geometry scored by a float64 single point; 8 identities kept an intact
+minimum in some arm.
+
+| optimiser | time, 120 starts | lower than LBFGS@64 from the same start (> 0.5 kcal/mol) / higher | finds the identity's best | gap to the best, median / max (kcal/mol) | bonding changed |
+|---|---|---|---|---|---|
+| LBFGS, float64 | 2,290 s | — | 1 / 8 | 0.47 / 6.9 | 57 |
+| LBFGS + line search, float64 | 2,833 s | 6 / 0 | 0 / 8 | 0.21 / 7.8 | 57 |
+| BFGS + line search, float64 | 3,358 s | 20 / 1 | 6 / 8 | 0.05 / 0.9 | 57 |
+| **PreconLBFGS, float64** | **2,419 s** | **27 / 4** | **6 / 8** | **0.03 / 1.7** | 63 |
+| **LBFGS, float32 (D37, production)** | **587 s** | 0 / 1 | 1 / 8 | 0.44 / 8.0 | 58 |
+| LBFGS + line search, float32 | 9,068 s | 13 / 0 | 3 / 8 | 0.14 / 3.6 | 57 |
+
+**What the gain is.** Search, not speed: as many steps and the same time as LBFGS in float64,
+ending lower because its path follows soft motions further downhill into neighbouring lower
+basins and never steps uphill. It is not a global search, and it breaks bonds slightly more
+often (63 vs 57; D31 files them as what they became). With 10 starts, plain LBFGS's per-identity
+error (median 0.4 kcal/mol) is already below the ~3 kcal/mol convergence residual at 0.05 eV/Å
+and the ~12 kcal/mol continuum error, so **screening stays float32 LBFGS (D37)** and
+**preconditioned LBFGS in float64 is used where a species is priced as ΔG: the tightening in
+`scripts/thermo.py` (D39)**. Candidate later for DFT refinement once compared with geomeTRIC.
+
 ### DFT backend is GPU4PySCF — built (E4, first half)
 
 `energy/dft.DFTBackend`: ωB97M-V/def2-TZVPD by default, RKS for a singlet and UKS otherwise,
@@ -582,7 +628,8 @@ first term); corrections never borrowed across geometries (C17); absent ≠ zero
   An equation is "at recipe R" when every term has all of R's components on one geometry.
   `energy/reference` selects by recipe instead of fidelity rank alone, and `/graph`'s medium
   select becomes a recipe select.
-- **Tables.** `thermo_corrections` (geometry, method, zpe, h_corr, g_rrho, n_imag); DFT energies as
+- **Tables.** `vibrations` (geometry, method, frequencies, σ, moments; G(T) computed on request,
+  D38 — built); DFT energies as
   ordinary rows at `Fidelity.DFT`; SMD reuses `solvation_corrections` through C16's
   `model:solvent` token (`smd:water`).
 - **Codes.** `connectivity_changed`, `hydration_change`, `oxidation_state_mismatch`,
@@ -599,7 +646,7 @@ first term); corrections never borrowed across geometries (C17); absent ≠ zero
 | E-MH | MACE-MH and MACE-POLAR-1 backends + the §3a comparisons with MACE-OMOL-0 — **done** (2026-10-05); the relaxer call is open | S–M | the stage-2 relaxer | M7 |
 | F0–F6 | the partial-relaxation funnel (§3a, "A smarter funnel") | M | the stage-2 relaxer at screening scale | M7 |
 | E2 | screening tier labelled; ALPB+GBSA spread; `hydration_change`; pH and water reference beside the proton sink (C21); the solvation §3a pricing rules | S | honest screening | M7 |
-| E3 | MACE Hessian → `thermo_corrections`; recipe selection in `energy/reference` | M | 5d | M7R |
+| E3 | MACE Hessian → `vibrations`, G(T) on request, `temperature=` in `energy/reference` — **built** (D38, rev 88): spectra from `scripts/thermo.py`, ΔG refused by name without one. Left: a `thermo` task kind and spec field, the temperature field on `/graph`, recipe selection beyond "has a spectrum" | M | 5d | M7R |
 | E4 | GPU4PySCF `DFTBackend` + spin and oxidation-state checks — **backend and checks built**; the `smd:water` producer and the spin ladder remain | M | 5b, 5c | M7R |
 | E5 | `escalation_set` + `refine` task kind | M | stage 4 | M7R |
 | E6 | calibration specs + fit script; the pKa and Cu log β benchmark is designed in [`WORKPLAN_benchmark.md`](WORKPLAN_benchmark.md) (C22) | S | stage 6 | M7R |

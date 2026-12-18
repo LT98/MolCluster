@@ -169,8 +169,13 @@ def _max_force(forces: Any) -> float:
     return float(max(math.sqrt(float(f @ f)) for f in forces))
 
 
-#: The optimisers `optimise` runs, by name.
-OPTIMIZERS = ("lbfgs",)
+#: The optimisers `optimise` runs, by name.  `precon_lbfgs` is ASE's PreconLBFGS with an
+#: exponential preconditioner and an Armijo line search (D39): double precision only, since
+#: its line search and curvature update cannot resolve energies near convergence in float32.
+OPTIMIZERS = ("lbfgs", "precon_lbfgs")
+#: `Exp` preconditioner parameters (Å).  Fixed, because ASE's own estimate of the
+#: nearest-neighbour distance fails on a molecule with an isolated atom; untuned (D39).
+PRECON_A, PRECON_R_NN, PRECON_R_CUT = 3.0, 1.1, 3.0
 
 
 def optimise(backend: _Base, atoms: Any, symbols: Sequence[str], charge: int,
@@ -179,10 +184,19 @@ def optimise(backend: _Base, atoms: Any, symbols: Sequence[str], charge: int,
     """Relax `atoms` (calculator attached) with a named optimiser; shared by every ASE backend."""
     if optimizer not in OPTIMIZERS:
         raise ValueError(f"unknown optimizer {optimizer!r}; have {OPTIMIZERS}")
-    from ase.optimize import LBFGS
-
+    if optimizer == "precon_lbfgs" and getattr(backend, "default_dtype", "float64") != "float64":
+        raise ValueError(f"precon_lbfgs needs double precision; this backend runs "
+                         f"{backend.default_dtype} (D39)")
     e0 = float(atoms.get_potential_energy())
-    opt = LBFGS(atoms, logfile=None)
+    if optimizer == "precon_lbfgs":
+        from ase.optimize.precon import Exp, PreconLBFGS
+
+        opt = PreconLBFGS(atoms, precon=Exp(A=PRECON_A, r_NN=PRECON_R_NN, r_cut=PRECON_R_CUT),
+                          use_armijo=True, logfile=None)
+    else:
+        from ase.optimize import LBFGS
+
+        opt = LBFGS(atoms, logfile=None)
     if on_step is not None:
         # ASE calls observers at the start and after each step; energy and forces are
         # cached by then, so observing costs no extra evaluation.

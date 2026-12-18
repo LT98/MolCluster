@@ -218,6 +218,30 @@ CREATE TABLE IF NOT EXISTS solvation_corrections (
 
 CREATE INDEX IF NOT EXISTS ix_solvation_geometry ON solvation_corrections (geometry_id);
 
+-- The vibrational spectrum of one geometry, from one Hessian method (D38).  Frequencies,
+-- never a free energy: G(T) is computed on request (`energy.thermo.free_energy`), so a
+-- temperature costs nothing and a convention change re-prices without a new Hessian.
+-- The Hessian method must be the theory of the geometry's own energy (same code, version,
+-- method, charge and spin), so E and G_corr in one term are one theory.  Absent row = no
+-- Hessian at this geometry, never zero correction.
+CREATE TABLE IF NOT EXISTS vibrations (
+    id               INTEGER PRIMARY KEY,
+    geometry_id      INTEGER NOT NULL REFERENCES geometries(id) ON DELETE CASCADE,
+    method_id        INTEGER NOT NULL REFERENCES methods(id),
+    frequencies_json TEXT    NOT NULL,          -- cm-1, vibrations only, imaginary negative
+    n_imag           INTEGER NOT NULL,
+    lowest_cm1       REAL    NOT NULL,
+    symmetry_number  INTEGER NOT NULL,          -- rotational sigma, >= 1
+    symmetry_note    TEXT,                      -- how sigma was found, or why it is 1
+    moments_json     TEXT    NOT NULL,          -- principal moments, amu A^2, ascending
+    mass             REAL    NOT NULL,          -- amu
+    linear           INTEGER NOT NULL,
+    created_at       TEXT    NOT NULL,
+    UNIQUE (geometry_id, method_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_vibrations_geometry ON vibrations (geometry_id);
+
 -- ── sites: perceive once, refresh accessibility (RESERVED, M4) ───────────────
 
 -- A site is a place a BOND CAN FORM, and that is two things, not one: a donor atom on a

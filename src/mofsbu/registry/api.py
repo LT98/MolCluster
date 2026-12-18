@@ -8,6 +8,7 @@ identity on the node, sequence on the edges.
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -736,8 +737,6 @@ def put_solvation_correction(
     geometry's coordinates without and with the continuum; `dG_solv` is derived here so
     no caller can store one that disagrees with them.
     """
-    import math
-
     from mofsbu._types import split_medium
 
     geom = reg.conn.execute(
@@ -801,6 +800,74 @@ def solvation_corrections(reg: Registry, geometry_id: int,
         sql += " AND m.solvent=?"
         args.append(medium)
     return reg.conn.execute(sql + " ORDER BY m.id", args).fetchall()
+
+
+#: Two Hessians of one method on one set of coordinates are one spectrum (cm⁻¹).
+VIBRATION_REPEAT_TOL = 0.5
+
+
+def put_vibrations(reg: Registry, geometry_id: int, *, method: MethodSpec, spectrum: Any,
+                   symmetry_note: str | None = None) -> Put:
+    """Store a geometry's vibrational spectrum (`energy.thermo.Spectrum`), D38.
+
+    Refused unless the Hessian method is the theory of the geometry's own energy, so a
+    term's E and G_corr are one theory.  A repeat must agree to `VIBRATION_REPEAT_TOL`.
+    """
+    geom = reg.conn.execute(
+        "SELECT g.id, g.energy, g.structure_id, m.code, m.code_version, m.method, "
+        "       m.solvent, m.charge, m.multiplicity, s.net_charge, s.multiplicity AS smult "
+        "FROM geometries g JOIN methods m ON m.id = g.method_id "
+        "JOIN structures s ON s.id = g.structure_id WHERE g.id=?", (geometry_id,)).fetchone()
+    if geom is None:
+        raise RegistryError(f"no geometry {geometry_id}")
+    if geom["energy"] is None:
+        raise RegistryError(f"geometry {geometry_id} has no energy for a spectrum to correct")
+    theory = (method.code, method.code_version, method.method, method.solvent,
+              method.charge, method.multiplicity)
+    own = (geom["code"], geom["code_version"], geom["method"], geom["solvent"],
+           geom["charge"], geom["multiplicity"])
+    if theory != own:
+        raise RegistryError(
+            f"geometry {geometry_id}'s energy is {own}; a Hessian from {theory} would put "
+            f"two theories in one term")
+    freqs = [float(f) for f in spectrum.frequencies]
+    if not all(math.isfinite(f) for f in freqs) or spectrum.symmetry_number < 1:
+        raise RegistryError(f"spectrum for geometry {geometry_id} is not finite or has "
+                            f"symmetry number {spectrum.symmetry_number!r}")
+    mid = method_id(reg, method)
+    row = reg.conn.execute("SELECT id, frequencies_json FROM vibrations "
+                           "WHERE geometry_id=? AND method_id=?", (geometry_id, mid)).fetchone()
+    if row is not None:
+        old = json.loads(row["frequencies_json"])
+        if len(old) != len(freqs) or max((abs(a - b) for a, b in zip(old, freqs, strict=True)),
+                                         default=0.0) > VIBRATION_REPEAT_TOL:
+            raise RegistryError(
+                f"geometry {geometry_id} already has a spectrum from this method that "
+                f"disagrees with the new one; one of the two Hessians is not the method its "
+                f"row says it is")
+        return Put(int(row["id"]), False)
+    cur = reg.conn.execute(
+        "INSERT INTO vibrations (geometry_id, method_id, frequencies_json, n_imag, "
+        "lowest_cm1, symmetry_number, symmetry_note, moments_json, mass, linear, created_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (geometry_id, mid, json.dumps([round(f, 3) for f in freqs]),
+         sum(f < 0 for f in freqs), min(freqs, default=0.0), int(spectrum.symmetry_number),
+         symmetry_note, json.dumps([float(m) for m in spectrum.moments]),
+         float(spectrum.mass), int(bool(spectrum.linear)), utcnow()))
+    return Put(int(cur.lastrowid), True)
+
+
+def get_vibrations(reg: Registry, geometry_id: int) -> Any:
+    """The stored spectrum of one geometry as an `energy.thermo.Spectrum`, or None."""
+    from mofsbu.energy.thermo import Spectrum
+
+    row = reg.conn.execute("SELECT * FROM vibrations WHERE geometry_id=? ORDER BY id LIMIT 1",
+                           (geometry_id,)).fetchone()
+    if row is None:
+        return None
+    return Spectrum(frequencies=tuple(json.loads(row["frequencies_json"])),
+                    moments=tuple(json.loads(row["moments_json"])), mass=float(row["mass"]),
+                    linear=bool(row["linear"]), symmetry_number=int(row["symmetry_number"]))
 
 
 def _refresh_best_geometry(reg: Registry, structure_id: int) -> None:
