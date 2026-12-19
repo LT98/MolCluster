@@ -311,7 +311,7 @@ Newest first. A revision line is the record of one landed change: what was wrong
 built, and what the building turned up that the diagnosis had not.
 
 - *(rev 90)* **`grow` takes chelates, drops copies on request, and a complex's first shells can be
-  listed (D44).** Two-donor joins existed but `grow` never offered them, in either direction
+  listed (D44, PR #125).** Two-donor joins existed but `grow` never offered them, in either direction
   (a ligand onto the metal, or a complex's free pocket onto a second metal, the library half of
   #112); two ligands on a six-coordinate Cu gave 735 products for 20 arrangements; and nothing
   listed what a complex could become by swapping a ligand for solvent. Built: `chelate` steps,
