@@ -28,6 +28,9 @@ class TraceStep:
     parent: str
     piece: str
     choice_vector: dict[str, Any]
+    #: The reaction's kind when stored: `traceback` for a step read off by taking the product
+    #: apart, `assembly` for one that was built.
+    kind: str = TRACEBACK
 
 
 @dataclass(frozen=True)
@@ -98,7 +101,7 @@ def store_trace(reg: Any, trace: Trace, *, target_id: int | None = None) -> dict
     have = {(int(r[0]), r[1]) for r in reg.conn.execute(
         "SELECT r.product_structure_id, group_concat(x.structure_id || ':' || x.stoich) FROM "
         "(SELECT * FROM reaction_reagents ORDER BY structure_id) x JOIN reactions r "
-        "ON r.id = x.reaction_id WHERE r.kind = ? GROUP BY r.id", (TRACEBACK,))}
+        "ON r.id = x.reaction_id WHERE r.kind IN (?, 'assembly') GROUP BY r.id", (TRACEBACK,))}
     for step in trace.steps:
         a, b = sorted((ids[step.parent], ids[step.piece]))
         sides = f"{a}:2" if a == b else f"{a}:1,{b}:1"
@@ -106,7 +109,8 @@ def store_trace(reg: Any, trace: Trace, *, target_id: int | None = None) -> dict
             continue
         have.add((ids[step.product], sides))
         put_reaction(reg, ids[step.product], Provenance(
-            kind=TRACEBACK, reagent_ids=(ids[step.parent], ids[step.piece]),
-            note="derived by taking the product apart; not a step that was run"))
+            kind=step.kind, reagent_ids=(ids[step.parent], ids[step.piece]),
+            note="derived by taking the product apart; not a step that was run"
+            if step.kind == TRACEBACK else ""))
     reg.conn.commit()
     return ids

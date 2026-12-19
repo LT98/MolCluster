@@ -9,7 +9,7 @@
 wrongly* are not milestones — they are in [`BUGS.md`](BUGS.md).
 
 **Companion to** [`DESIGN_registry_assembly.md`](DESIGN_registry_assembly.md). That doc says
-*what* is being built and *why* (ledger D1–D43). This doc says *what code exists*, *in what
+*what* is being built and *why* (ledger D1–D44). This doc says *what code exists*, *in what
 order*, and *what has to be true before the next thing starts*.
 
 **Form:** dependency-ordered milestones, no calendar dates. Each has the modules it lands, an
@@ -466,7 +466,8 @@ as the species it became (**D42**). The slice detail and the measurements are in
 1. **Growing on from a relaxed node.** `persist.load_block` refuses a relaxed polynuclear
    geometry, because its site frames have to be re-derived from the moved atoms (S7/S8). Until
    then a route is grown rigidly and relaxed at the end, not step by step.
-2. **Runs and the builder page.** `grow(toward=)` and `trace_back` are library calls; the runner
+2. **Runs and the builder page.** `grow(toward=)`, `trace_back` and `first_shells` (D44) are
+   library calls; the runner
    still refuses `degree > 1` and no page offers them
    ([#112](https://github.com/LT98/MolCluster/issues/112)).
 3. **Coupled spins as a branch.** `join` adds spins, so Fe₃O comes out at multiplicity 16, which
