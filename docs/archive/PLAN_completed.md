@@ -310,6 +310,15 @@ behind the same API once the pipeline stops changing shape.
 Newest first. A revision line is the record of one landed change: what was wrong, what was
 built, and what the building turned up that the diagnosis had not.
 
+- *(rev 90)* **`grow` takes chelates, drops copies on request, and a complex's first shells can be
+  listed (D44, PR #125).** Two-donor joins existed but `grow` never offered them, in either direction
+  (a ligand onto the metal, or a complex's free pocket onto a second metal, the library half of
+  #112); two ligands on a six-coordinate Cu gave 735 products for 20 arrangements; and nothing
+  listed what a complex could become by swapping a ligand for solvent. Built: `chelate` steps,
+  `unique=`, and `assembly/shells.py`. What building it turned up: `release` could not read a
+  nitrate's charge (its nitrogen makes four bonds), and #122 was wrong as filed
+  and is corrected: a neutral alcohol binds with its proton on and the right charge; what is wrong
+  is its site record, named after the anion and missing from a placed complex.
 - *(rev 89)* **Polynuclear nodes grow step by step, trace back, and relax intact (M6, D40–D43, PR #123).**
   An oxide could hold one metal only: after the first it read as occupied, and the geometry for
   the rest (`bridging_metal_positions`) had no caller. `grow` tried one-point joins alone, the

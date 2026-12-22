@@ -50,7 +50,7 @@ but what it reports is misleading · `cosmetic` it looks wrong and misleads nobo
 - [x] **#110** · correctness · `registry/api.py` — `relabel_all` wrote while its SELECT was open; a concurrent commit failed it and rolled back the run's close-out, leaving it `running` ([issue](https://github.com/LT98/MolCluster/issues/110))
 - [x] **#53** · undecided · `ui/` — Searching the registry for a displayed label (`tHQ`, chloride) returns no entries ([issue](https://github.com/LT98/MolCluster/issues/53))
 - [ ] **#101** · cost · `runner.py` — Relaxation reuse misses work done on another GPU: the device is part of the method row ([issue](https://github.com/LT98/MolCluster/issues/101))
-- [ ] **#122** · correctness · `sites/perception.py` — No neutral hydroxyl donor: a co-ligand alcohol is always bound as its alkoxide ([issue](https://github.com/LT98/MolCluster/issues/122))
+- [ ] **#122** · correctness · `sites/perception.py` — A neutral hydroxyl donor is typed as its anion, and is not perceived once bound to a metal ([issue](https://github.com/LT98/MolCluster/issues/122))
 
 ## Resolved
 

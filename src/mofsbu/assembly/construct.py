@@ -241,8 +241,8 @@ class BranchTree:
 
 
 #: Every mode `enumerate_constructions` can step by, in the order it offers them.
-GROW_MODES = (BindingMode.MONODENTATE.value, BindingMode.BRIDGE_MU2.value,
-              BRIDGING_ATOM_MODE, METAL_METAL_MODE)
+GROW_MODES = (BindingMode.MONODENTATE.value, BindingMode.CHELATE.value,
+              BindingMode.BRIDGE_MU2.value, BRIDGING_ATOM_MODE, METAL_METAL_MODE)
 
 #: One proposed step: which partner, the sites on the block and on the partner, and how.
 Step = tuple[int, tuple[Site, ...], tuple[Site, ...], Any]
@@ -255,7 +255,8 @@ def _candidate_steps(block: BuildingBlock, partners: Sequence[BuildingBlock],
 
     One-point steps go both ways: a partner's donor onto this block's vertex (adding a
     ligand) and this block's donor onto a partner's vertex (adding a metal).  The other modes
-    add a ligand across two of this block's metals, a metal to a donor atom that already
+    add a ligand by two donors onto one metal (either way round), a ligand across two of this
+    block's metals, a metal to a donor atom that already
     binds one, and a metal bonded to a metal.  With `toward`, an sp2 donor's lone pairs are
     branched over too, which is what reaches a syn-syn bridge, and a bridging atom is only
     built to a size that node has.
@@ -296,6 +297,14 @@ def _candidate_steps(block: BuildingBlock, partners: Sequence[BuildingBlock],
                         out.append((p, (site_a,), (site_b,),
                                     Mono(binding_mode=mode, torsion_well=well,
                                          lone_pair=lobe)))
+        for mode in (BindingMode.CHELATE.value, BindingMode.BRIDGE_MU2.value):
+            if mode in modes and donors and sum(mode in d.binding_modes for d in donors) < 2:
+                reason = (f"{partner.graph.name or 'a ligand'} has fewer than two donors that "
+                          f"bind {mode!r}")
+                skipped[reason] = skipped.get(reason, 0) + 1
+        if BindingMode.CHELATE.value in modes:
+            out += [(p, v, d, Chelate()) for d, v in _chelate_pairs(donors, own_vacancies)]
+            out += [(p, d, v, Chelate()) for d, v in _chelate_pairs(own_donors, vacancies)]
         if BindingMode.BRIDGE_MU2.value in modes:
             out += _bridge_steps(p, own_vacancies, donors)
         if BRIDGING_ATOM_MODE in modes and vacancies:
@@ -303,6 +312,14 @@ def _candidate_steps(block: BuildingBlock, partners: Sequence[BuildingBlock],
         if METAL_METAL_MODE in modes:
             out += [(p, (v,), (w,), MetalMetal()) for v in own_vacancies for w in vacancies]
     return out, skipped
+
+
+def _chelate_pairs(donors: Sequence[Site], vacancies: Sequence[Site],
+                   ) -> list[tuple[tuple[Site, ...], tuple[Site, ...]]]:
+    """Two donors that chelate, with two vertices of one metal: `join` judges the bite."""
+    able = [d for d in donors if BindingMode.CHELATE.value in d.binding_modes]
+    return [((d, e), (v, w)) for d, e in permutations(able, 2)
+            for v, w in combinations(vacancies, 2) if v.atom_idx == w.atom_idx]
 
 
 def _bridge_steps(p: int, vacancies: Sequence[Site], donors: Sequence[Site]) -> list[Step]:
@@ -380,6 +397,7 @@ def enumerate_constructions(
     max_products: int = 1000,
     with_geometry: bool = True,
     toward: TypedGraph | None = None,
+    unique: bool = False,
 ) -> BranchTree:
     """Walk the Kind-B branch tree `degree` additions deep.
 
@@ -391,12 +409,16 @@ def enumerate_constructions(
     vertex at step 3, and a replayed path can therefore address sites by index without
     carrying a chain of atom maps.
 
+    `unique` keeps one of the products of a step that are turned, mirrored or renumbered
+    copies of each other (`_shape`).  Mirror images count as copies, so it is off by default.
+
     `toward` names the node to reach.  A product is then kept only if its bonding is still
     part of that graph, if it has no clash, and if no product of the same step has the same
     shape (`_shape`).  Of the arrangements of one species, the `KEPT_PER_SPECIES` whose metals
     a partner can best still bridge go on, and `capped` then says some were left.
     """
     partners = [replace(p) if p is seed else p for p in partners]   # a second one, not itself
+    unique = unique or toward is not None
     if degree < 1:
         raise ValueError(f"degree {degree} builds nothing; the smallest construction is 1")
     if degree > 1 and not with_geometry:
@@ -442,10 +464,10 @@ def enumerate_constructions(
                                      max(node.strain, result.strain), n_seed)
                 if child.key in nxt:
                     continue                     # same joins, different order
-                if toward is not None:
-                    if with_geometry and _clashes(child.block):
-                        refusals["clash"] = refusals.get("clash", 0) + 1
-                        continue
+                if toward is not None and with_geometry and _clashes(child.block):
+                    refusals["clash"] = refusals.get("clash", 0) + 1
+                    continue
+                if unique:
                     shape = _shape(child.block)
                     if shape in shapes:
                         continue                 # a turned or renumbered copy

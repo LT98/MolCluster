@@ -946,6 +946,18 @@ coordinates.
   entries up there were never trained. The centres' coupling has to be stated (D24); one Fe
   reversed is multiplicity 6, every centre still high-spin, and it relaxes to 3.26 Å.
 
+- **D44 (first shells in a solvent are listed, not predicted)** **`assembly.shells.first_shells`
+  lists the species a complex could be in a solvent: up to `losses` of its ligands off, solvent
+  or a freed ligand back on by one donor or two, every step one ligand and so one balanced
+  reaction.** A metal whose bonds lie along octahedral directions gets its missing vertices
+  (`open_to_octahedral`), because a complex built four-coordinate often ends five-coordinate.
+  Two geometries are kept per isomer: how a ligand is turned is the relaxation's question.
+  Checked on the first shells 24 short MD runs ended in (8 Cu(II) complexes; water, ethanol, DMF;
+  MACE-OMOL-0): with one ligand lost, 20 of 24 are in the list, of 6 to 34 species, in seconds.
+  Proton moves are left out (a protomer, not a shell), and so is the second shell. Which species
+  is favoured needs an energy that holds in solution, which the gas phase plus a continuum is not
+  shown to give.
+
 Every entry above is locked and has a test that fails if it is reversed. Revision
 history — how each one was argued and what it cost — is in
 [`archive/DESIGN_history.md`](archive/DESIGN_history.md).

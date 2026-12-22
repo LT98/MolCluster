@@ -47,7 +47,7 @@ def fragment_charge(g: TypedGraph, frag: Iterable[int]) -> int:
     """A ligand's own charge: its atoms' labels, plus the charge its graph holds delocalised.
 
     A delocalised anion's atoms are labelled 0 (D15), so a carboxylate's -1 is read off its
-    bond orders: an oxygen one bond short.  Refused where the orders do not say.
+    bond orders: an oxygen one bond short, a nitrogen with one too many.  Refused where the orders do not say.
     """
     frag = set(frag)
     total = sum(g.label(a).formal_charge for a in frag)
@@ -62,6 +62,9 @@ def fragment_charge(g: TypedGraph, frag: Iterable[int]) -> int:
             continue
         if short == 1 and label.element in ("O", "S"):
             total -= 1
+            continue
+        if short == -1 and label.element == "N":
+            total += 1                           # a nitrate's or nitro group's nitrogen
             continue
         raise ReleaseRefused(
             f"the charge of the piece holding {label.element}{a} cannot be read from its bonds "

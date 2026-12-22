@@ -1554,7 +1554,7 @@ class BridgingAtom:
 def grow(seed_block: BuildingBlock, partners: tuple[BuildingBlock, ...], *,
          degree: int, max_products: int = 1000, seed: int = 0,
          modes: tuple[str, ...] | None = None,
-         toward: TypedGraph | None = None) -> list[JoinResult]:
+         toward: TypedGraph | None = None, unique: bool = False) -> list[JoinResult]:
     """Repeatedly join partners onto a block, `degree` additions deep.
 
     This is what "iterate cluster formation to a certain degree" means, and it is a thin
@@ -1569,7 +1569,8 @@ def grow(seed_block: BuildingBlock, partners: tuple[BuildingBlock, ...], *,
     those are things a caller usually needs to know before believing a short answer.
 
     `modes` defaults to one donor onto one vertex; `construct.GROW_MODES` lists the others
-    (two-atom bridges, bridging atoms, metal-metal bonds).  **`toward` names the node to
+    (chelates, two-atom bridges, bridging atoms, metal-metal bonds).  `unique` drops turned and
+    mirrored copies.  **`toward` names the node to
     reach**: every mode is then tried, and only products that are still a part of that graph
     are kept, so a many-step growth does not enumerate what can never become it.
     """
@@ -1582,7 +1583,7 @@ def grow(seed_block: BuildingBlock, partners: tuple[BuildingBlock, ...], *,
         modes = GROW_MODES if toward is not None else (BindingMode.MONODENTATE.value,)
     tree = enumerate_constructions(seed_block, tuple(partners), degree=degree,
                                    modes=tuple(modes), max_products=max_products,
-                                   toward=toward)
+                                   toward=toward, unique=unique)
     return constructions_as_joins(tree)
 
 
